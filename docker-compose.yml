@@ -1,0 +1,54 @@
+version: '3.8'
+
+services:
+    # Backend: API de ingesta, motor de detección, orquestación, etc
+    backend:
+        build: ./backend
+        container_name: mini-soar-backend
+        ports:
+            - '8000:8000'
+        volumes:
+            - ./backend:/app
+            - ./playbooks:/app/playbooks
+            - ./db:/app/db
+        environment:
+            - DATABASE PATH=/app/db/soar.db
+        restart: unless-stopped
+        networks:
+            - soar-net
+
+    # Dashboard creado con Streamlit
+    dashboard:
+        build: ./dashboard
+        container_name: mini-soar-dashboard
+        ports:
+            - '8501:8501'
+        volumes:
+            - ./dashboard:/app
+            - ./db:/app/db
+        environment:
+            - DATABASE_PATH=/app/db/soar.db
+        depends_on:
+            - backend
+        restart: unless-stopped
+        networks:
+            - soar-net
+
+    # Filebeat: captura logs y los envía al backend
+    filebeat:
+        image: docker.elastic.co/beats/filebeat/8.15.0
+        container_name: mini-soar-filebeat
+        user: root
+        volumes:
+            - ./ingest/filebeat.yml:/usr/share/filebeat/filebeat.yml:ro
+            # Temporal, hay que incluir las rutas a los logs que se quieren monitorizar
+            - /var/log:/var/log:ro
+        depends_on:
+            - backend
+        restart: unless-stopped
+        networks:
+            - soar-net
+
+    networks:
+        soar-net:
+            driver: bridge

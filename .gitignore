@@ -1,0 +1,14 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Base de datos local
+db/*.db
+
+# Docker
+*.log
+
+# Entorno
+.env

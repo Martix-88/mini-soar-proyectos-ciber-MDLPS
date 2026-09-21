@@ -1,0 +1,21 @@
+# Configuración base de Filebeat — Fase 1 del roadmap.
+# De momento el módulo 'auth' está desactivado a propósito: actívalo
+# cuando tengas identificada la ruta real del log SSH que vas a monitorizar
+# (dentro del contenedor, /var/log está montado en modo solo lectura).
+
+filebeat.modules:
+    - module: system
+      auth:
+          enabled: false
+          var.paths: ['/var/log/auth.log']
+      syslog:
+          enabled: false
+
+# Output directo al backend (decisión DEC-002 en docs/DECISIONS.md).
+# Cambialo por output.elasticsearch si en el futuro decides ampliar
+# hacia el stack Elastic completo.
+output.http:
+    hosts: ['http://backend:8000/ingest']
+    method: 'POST'
+
+logging.level: info
