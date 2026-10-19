@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
     # Backend: API de ingesta, motor de detección, orquestación, etc
     backend:
@@ -12,7 +10,7 @@ services:
             - ./playbooks:/app/playbooks
             - ./db:/app/db
         environment:
-            - DATABASE PATH=/app/db/soar.db
+            - DATABASE_PATH=/app/db/soar.db
         restart: unless-stopped
         networks:
             - soar-net
@@ -34,21 +32,22 @@ services:
         networks:
             - soar-net
 
-    # Filebeat: captura logs y los envía al backend
+    # Filebeat: captura los logs y los escribe en un fichero
     filebeat:
-        image: docker.elastic.co/beats/filebeat/8.15.0
+        image: docker.elastic.co/beats/filebeat:9.5.4
         container_name: mini-soar-filebeat
         user: root
+        command: filebeat -e --strict.perms=false
         volumes:
             - ./ingest/filebeat.yml:/usr/share/filebeat/filebeat.yml:ro
-            # Temporal, hay que incluir las rutas a los logs que se quieren monitorizar
             - /var/log:/var/log:ro
-        depends_on:
-            - backend
-        restart: unless-stopped
-        networks:
-            - soar-net
+            - filebeat-data:/usr/share/filebeat/data
+            - filebeat-out:/usr/share/filebeat/output # NUEVO
 
-    networks:
-        soar-net:
-            driver: bridge
+networks:
+    soar-net:
+        driver: bridge
+
+volumes:
+    filebeat-data:
+    filebeat-out: # NUEVO

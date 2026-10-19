@@ -26,6 +26,14 @@
 - **Justificación:** la opción con Elasticsearch añade una capa de infraestructura (instalación, indexado, consultas) que no aporta valor al alcance del MVP de la asignatura. La opción directa es más simple de desplegar y mantener, y sigue apoyándose en la normalización ECS que ya hace Filebeat.
 - **Estado:** ✅ Adoptada · **Revisar en TFG:** sí, como ampliación natural si se quiere mostrar el stack Elastic completo.
 
+### Revisión 19/10/2026 — mecanismo de envío
+
+- **Hallazgo:** Filebeat no admite salida HTTP (outputs soportados: Elasticsearch, Logstash, Kafka, Redis, File, Console). Además, el parseo de los módulos (`system.auth`) depende de pipelines de Elasticsearch, por lo que sin él Filebeat solo aporta metadatos.
+- **Decisión:** se mantiene la decisión de no usar Elasticsearch. Filebeat (input `filestream` sobre `/var/log/auth.log`) escribe NDJSON con `output.file`, y un reenviador propio en Python lo envía a `/ingest`. La extracción de campos pasa al adaptador propio, con expresiones regulares sobre `message`.
+- **Evidencia:** evento real capturado con Filebeat 9.5.4 y ficheros `events-AAAAMMDD[-N].ndjson` generados por `output.file` (permisos 0600; un reinicio abre fichero nuevo).
+- **Limitación:** Elastic describe `output.file` como salida pensada para pruebas, así que es una solución de compromiso.
+- **Estado:** reenviador pendiente de implementar y validar (DEC-009).
+
 ---
 
 ## DEC-003 — SQLite como base de datos
