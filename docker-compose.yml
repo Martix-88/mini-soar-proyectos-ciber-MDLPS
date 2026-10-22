@@ -4,7 +4,7 @@ services:
         build: ./backend
         container_name: mini-soar-backend
         ports:
-            - '8000:8000'
+            - '127.0.0.1:8000:8000'
         volumes:
             - ./backend:/app
             - ./playbooks:/app/playbooks
@@ -38,11 +38,28 @@ services:
         container_name: mini-soar-filebeat
         user: root
         command: filebeat -e --strict.perms=false
+        restart: unless-stopped
         volumes:
             - ./ingest/filebeat.yml:/usr/share/filebeat/filebeat.yml:ro
             - /var/log:/var/log:ro
             - filebeat-data:/usr/share/filebeat/data
             - filebeat-out:/usr/share/filebeat/output # NUEVO
+
+    forwarder:
+        build: ./ingest
+        container_name: mini-soar-forwarder
+        environment:
+            - OUTPUT_DIR=/data/output
+            - INGEST_URL=http://backend:8000/ingest
+            - STATE_PATH=/state/forwarder.json
+        volumes:
+            - filebeat-out:/data/output:ro
+            - forwarder-state:/state
+        depends_on:
+            - backend
+        networks:
+            - soar-net
+        restart: unless-stopped
 
 networks:
     soar-net:
@@ -50,4 +67,5 @@ networks:
 
 volumes:
     filebeat-data:
-    filebeat-out: # NUEVO
+    filebeat-out:
+    forwarder-state:
