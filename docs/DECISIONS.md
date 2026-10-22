@@ -23,7 +23,7 @@
 - **Contexto:** Filebeat necesita un destino al que enviar los eventos capturados.
 - **Decisión:** Filebeat envía los eventos directamente a un endpoint HTTP propio (`/ingest` en el backend), sin pasar por Elasticsearch.
 - **Alternativas consideradas:** Filebeat → Elasticsearch → backend consulta Elasticsearch (stack Elastic completo).
-- **Justificación:** la opción con Elasticsearch añade una capa de infraestructura (instalación, indexado, consultas) que no aporta valor al alcance del MVP de la asignatura. La opción directa es más simple de desplegar y mantener, y sigue apoyándose en la normalización ECS que ya hace Filebeat.
+- **Justificación:** la opción con Elasticsearch añade una capa de infraestructura (instalación, indexado, consultas) que no aporta valor al alcance del MVP de la asignatura. La opción directa es más simple de desplegar y mantener, y sigue apoyándose en la normalización ECS que ya hace Filebeat _(matiz: ver la revisión del 19/10/2026; sin Elasticsearch, Filebeat solo aporta metadatos ECS básicos y el parseo de campos lo hace el adaptador propio)_.
 - **Estado:** ✅ Adoptada · **Revisar en TFG:** sí, como ampliación natural si se quiere mostrar el stack Elastic completo.
 
 ### Revisión 19/10/2026 — mecanismo de envío
@@ -32,7 +32,7 @@
 - **Decisión:** se mantiene la decisión de no usar Elasticsearch. Filebeat (input `filestream` sobre `/var/log/auth.log`) escribe NDJSON con `output.file`, y un reenviador propio en Python lo envía a `/ingest`. La extracción de campos pasa al adaptador propio, con expresiones regulares sobre `message`.
 - **Evidencia:** evento real capturado con Filebeat 9.5.4 y ficheros `events-AAAAMMDD[-N].ndjson` generados por `output.file` (permisos 0600; un reinicio abre fichero nuevo).
 - **Limitación:** Elastic describe `output.file` como salida pensada para pruebas, así que es una solución de compromiso.
-- **Estado:** reenviador pendiente de implementar y validar (DEC-009).
+- **Estado:** ✅ Implementada y validada de extremo a extremo con eventos reales (19-22/10/2026); ver DEC-009 (reenviador) y DEC-010 (normalización).
 
 ---
 
@@ -92,6 +92,55 @@
 - **Decisión:** la IA se usa exclusivamente como apoyo al desarrollo (código boilerplate, reglas Sigma, debugging, documentación, redacción de borradores), siempre con supervisión y revisión propia. No participa en el pipeline de detección/respuesta del sistema.
 - **Justificación:** mantiene el sistema auditable y evita los riesgos propios de introducir componentes no deterministas (alucinaciones, inyección de prompts vía logs) en una pieza que ejecuta acciones reales como bloqueos de IP.
 - **Estado:** ✅ Adoptada
+
+---
+
+## DEC-009 — Reenviador propio entre Filebeat y el backend
+
+- **Contexto:** consecuencia de la revisión de DEC-002. Filebeat no puede enviar por HTTP y escribe los eventos en ficheros NDJSON (`output.file`); alguien debe llevarlos hasta `/ingest`.
+- **Decisión:** un servicio propio en Python (`ingest/forwarder.py`, contenedor `forwarder`) que lee los ficheros `events-AAAAMMDD[-N].ndjson`, envía cada línea completa por POST a `/ingest` y recuerda hasta dónde ha leído (fichero de estado en un volumen propio). Usa solo la librería estándar de Python.
+- **Alternativas consideradas:** Filebeat → Logstash → salida HTTP; Filebeat → Redis o Kafka y el backend como consumidor; que el propio backend lea los ficheros NDJSON. _(Valoradas por razonamiento, sin implementarlas ni probarlas.)_ Las dos primeras añaden un servicio de infraestructura pesado que contradice el motivo de DEC-002; la tercera acopla el backend al formato de ficheros de Filebeat y a su directorio de salida.
+- **Justificación:** componente pequeño (~140 líneas), sin dependencias, con un comportamiento fácil de explicar y de probar:
+    - solo avanza el puntero tras un envío correcto, de modo que si el backend está caído reintenta sin perder eventos;
+    - una línea rechazada (HTTP 4xx) se registra y se omite, para que una línea defectuosa no bloquee la cola;
+    - no envía líneas a medio escribir;
+    - ordena los ficheros por (fecha, número) y no por nombre, porque `events-20261019-1.ndjson` va después de `events-20261019.ndjson`;
+    - si reenvía algo dos veces, el backend lo ignora (clave `event_key`, ver DEC-010).
+- **Evidencia:** 12 comprobaciones de integración contra el backend real (`testing/forwarder_integration_check.py`: backend caído y recuperado, línea incompleta, estado perdido o corrupto, fichero `-1`, líneas basura, fichero borrado, caída a mitad). En ejecución real, el primer arranque registró `Connection refused` y reintentó hasta enviar 5 eventos; tras reiniciar el reenviador y tras una caída de Filebeat (código 255) no aparecieron duplicados.
+- **Limitaciones conocidas:**
+    - `output.file` está descrito por Elastic como salida pensada para pruebas (ver DEC-002);
+    - latencia medida una sola vez: unos 19 s entre la hora de la línea de log y el envío, sin desglosar entre Filebeat y reenviador;
+    - se ejecuta como root porque Filebeat escribe los ficheros con permisos 0600;
+    - `/ingest` no tiene autenticación; mitigación actual: el puerto del backend solo se publica en `127.0.0.1`;
+    - no verificada la rotación de Filebeat por tamaño ni por `number_of_files`.
+- **Estado:** ✅ Adoptada
+
+---
+
+## DEC-010 — Eventos en bruto + normalización propia con expresiones regulares
+
+- **Contexto:** sin Elasticsearch, el evento de Filebeat no trae campos parseados: la hora real, el programa, el usuario y la IP están dentro de `message`. El `@timestamp` de Filebeat es la hora de lectura, con un retraso variable respecto a la línea de log (observado: de 2,6 a 7 s).
+- **Decisión:** el backend guarda cada evento recibido en `raw_events` y, si es un evento SSH de interés, también un evento normalizado en `events`, ambos en la misma transacción. La normalización (`backend/normalizer.py`) usa expresiones regulares sobre `message` y toma la hora de la propia línea, convertida a UTC.
+    - Se normalizan `Failed password` (`ssh_failed_login`), `Invalid user` (`ssh_invalid_user`) y `Accepted ...` (`ssh_login_success`).
+    - Se descartan el resto de líneas (`pam_unix`, `Connection closed`, arranque del servidor): siguen en `raw_events`, pero no pasan a `events`.
+    - `raw_events.event_key` (huella del fichero + `offset` de la línea; si falta, hash del JSON con las claves ordenadas) es único, así que `/ingest` es idempotente.
+    - Un fallo del normalizador no hace fallar la petición: el evento queda con `processed = 0` y se normaliza al reiniciar el backend. La base de datos de versiones anteriores se migra sola.
+- **Alternativas consideradas:** pipelines de Elasticsearch o módulo `system.auth` de Filebeat (necesitan Elasticsearch, descartado por DEC-002); parsear dentro del reenviador (mezcla transporte y lógica de dominio); guardar solo el evento normalizado (se perdería la evidencia original).
+- **Justificación:** en las líneas reales de `sshd` cada intento fallido genera varias líneas (`Failed password`, `pam_unix ... authentication failure` y a veces `PAM 1 more authentication failure`). Contarlas todas haría que la regla de fuerza bruta de la Fase 3 saltara antes de tiempo; por eso solo se normaliza `Failed password`. Los patrones se escribieron a partir de 16 líneas reales capturadas en el entorno de pruebas (21/10/2026).
+- **Evidencia:** 40 tests pasan dentro del contenedor del backend (`backend/tests/`); `bandit` sin avisos; `pip-audit` sin vulnerabilidades conocidas; `ruff` limpio tras corregir sus avisos.
+- **Limitaciones conocidas:** los patrones solo se han validado con autenticación por contraseña; el formato de `Accepted password` se escribió según el formato estándar de OpenSSH y está probado con un caso sintético, no con una línea real; solo se contempla `sshd`; las expresiones regulares dependen del formato de mensajes de OpenSSH.
+- **Estado:** ✅ Adoptada
+
+---
+
+## DEC-011 — Fuente inicial de pruebas SSH: `sshd` en WSL (Metasploitable se aplaza a la Fase 7)
+
+- **Contexto:** hacen falta líneas reales de intentos de acceso SSH para escribir y validar el parser.
+- **Decisión:** instalar `openssh-server` en el propio WSL, de modo que sus registros van al mismo `/var/log/auth.log` que ya lee Filebeat. Metasploitable (u otro objetivo aislado) queda para la Fase 7, la demostración completa.
+- **Alternativas consideradas:** contenedor SSH propio dentro del `docker-compose.yml`; Metasploitable en una máquina virtual.
+- **Justificación:** es la opción con menos riesgo y menos tiempo para el plazo de la entrega: no cambia el `docker-compose.yml`, no hay que averiguar dónde escribe sus logs un `sshd` en contenedor y reutiliza la ingesta ya validada.
+- **Limitaciones:** el objetivo es la propia máquina de desarrollo, no un entorno aislado y reproducible con un solo `docker compose up`; los ataques con `hydra` y el bloqueo real de IPs (Fase 5) deberán pensarse de nuevo en el entorno final.
+- **Estado:** 🟡 Provisional · **Revisar en la Fase 7**
 
 ---
 
