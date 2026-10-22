@@ -1,0 +1,7 @@
+# Herramientas de desarrollo y validacion (no se usan en ejecucion).
+# Instalar con: pip install -r requirements-dev.txt
+pytest
+httpx
+ruff
+bandit
+pip-audit

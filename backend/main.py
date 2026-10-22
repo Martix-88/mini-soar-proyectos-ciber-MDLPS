@@ -18,7 +18,7 @@ import logging
 import os
 import sqlite3
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import FastAPI
@@ -189,7 +189,7 @@ def ingest(event: dict[str, Any]):
         cur = conn.execute(
             "INSERT OR IGNORE INTO raw_events (event_key, received_at, raw_data, processed) "
             "VALUES (?, ?, ?, ?)",
-            (event_key(event), datetime.now(timezone.utc).isoformat(), raw, processed),
+            (event_key(event), datetime.now(UTC).isoformat(), raw, processed),
         )
         stored = cur.rowcount == 1
         normalized = False

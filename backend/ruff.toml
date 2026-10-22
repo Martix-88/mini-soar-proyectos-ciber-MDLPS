@@ -1,0 +1,4 @@
+[lint]
+# EXE002: en Windows (bind mount de Docker Desktop) todos los ficheros aparecen como ejecutables
+# dentro del contenedor; es un efecto del sistema de ficheros, no un defecto del codigo.
+ignore = ["EXE002"]

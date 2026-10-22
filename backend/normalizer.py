@@ -14,7 +14,7 @@ lineas reales, cada fallo genera ademas una linea pam_unix con la misma informac
 
 import ipaddress
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 # '2026-10-21T18:43:15.323030+02:00 HOST sshd[1213]: <mensaje>'
@@ -50,7 +50,7 @@ def _to_utc_iso(ts: str) -> str | None:
         return None
     if parsed.tzinfo is None:  # sin zona horaria: no se puede asegurar la hora
         return None
-    return parsed.astimezone(timezone.utc).isoformat()
+    return parsed.astimezone(UTC).isoformat()
 
 
 def normalize(event: dict[str, Any]) -> dict[str, Any] | None:
