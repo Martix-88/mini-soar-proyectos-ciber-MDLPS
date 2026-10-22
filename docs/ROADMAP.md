@@ -16,9 +16,9 @@ Decisión tomada: la IA se usa **únicamente como apoyo al desarrollo**, con sup
 
 | Fase                                                                  | Estado         | % completado |
 | --------------------------------------------------------------------- | -------------- | ------------ |
-| Fase 0 — Preparación                                                  | 🟡 En curso    | —            |
-| Fase 1 — Ingesta (Filebeat)                                           | ⬜ No iniciada | 0%           |
-| Fase 2 — Normalización                                                | ⬜ No iniciada | 0%           |
+| Fase 0 — Preparación                                                  | 🟡 En curso    | ~70%         |
+| Fase 1 — Ingesta (Filebeat)                                           | 🟡 Casi lista  | ~90%         |
+| Fase 2 — Normalización                                                | 🟡 En curso    | ~80%         |
 | Fase 3 — Motor de detección                                           | ⬜ No iniciada | 0%           |
 | Fase 4 — Motor de orquestación (playbooks)                            | ⬜ No iniciada | 0%           |
 | Fase 5 — Capa de respuesta                                            | ⬜ No iniciada | 0%           |
@@ -36,14 +36,17 @@ _(Actualiza manualmente el estado: ⬜ No iniciada / 🟡 En curso / ✅ Complet
 **Objetivo:** tener todo listo para empezar a programar sin bloqueos técnicos.
 
 - [x] Instalar Docker y Docker Compose _(20/09/2026 aprox.)_
-- [ ] Crear el repositorio del proyecto (Git) con estructura de carpetas inicial
+- [x] Crear el repositorio del proyecto (Git) con estructura de carpetas inicial _(21/09/2026; GitHub)_
 - [x] Definir estructura de carpetas
-- [ ] Levantar una VM o contenedor vulnerable para pruebas (ej. Metasploitable)
+- [ ] Levantar una VM o contenedor vulnerable para pruebas (ej. Metasploitable) _(provisional: `sshd` en WSL, ver DEC-011; Metasploitable → Fase 7)_
 - [ ] Instalar herramientas de ataque para pruebas (ej. `hydra`, `nmap`)
 - [x] Crear un README inicial con la descripción del proyecto
-- [ ] Configurar entorno virtual de Python y `requirements.txt`
+- [ ] Configurar entorno virtual de Python y `requirements.txt` _(`requirements.txt` hecho; las pruebas se ejecutan dentro del contenedor; falta el entorno virtual local)_
 
-    **Notas de esta fase:**
+📌 **Notas de esta fase:**
+
+- Todos los comandos de Docker, git y SSH se ejecutan en la **terminal de WSL (Ubuntu)**, en la carpeta del repo. Desde la consola de Windows el montaje de `/var/log` no apunta al `/var/log` de Ubuntu y Filebeat no lee `auth.log` (hipótesis consistente con lo observado; se resolvió recreando Filebeat desde WSL).
+- En Docker Desktop, los contenedores creados antes de reiniciar el ordenador pueden quedarse con un montaje vacío (visto en el dashboard: `app.py` no existe); se resuelve con `docker compose up -d --force-recreate <servicio>`.
 
 ---
 
@@ -51,17 +54,22 @@ _(Actualiza manualmente el estado: ⬜ No iniciada / 🟡 En curso / ✅ Complet
 
 **Objetivo:** capturar eventos de al menos una fuente de logs en tiempo real.
 
-- [ ] Instalar Filebeat (local o en contenedor Docker)
-- [ ] Configurar el módulo `system.auth` para capturar logs SSH
-- [ ] Probar que Filebeat detecta líneas nuevas en `/var/log/auth.log`
-- [ ] Decidir el output: directo a tu API (Opción A) o vía Elasticsearch (Opción B)
-- [ ] Configurar el output elegido en `filebeat.yml`
-- [ ] Crear el endpoint `/ingest` en tu backend para recibir eventos
-- [ ] Verificar que un evento real (ej. login SSH fallido) llega correctamente al backend
+- [x] Instalar Filebeat (local o en contenedor Docker) _(19/10/2026; contenedor Docker, Filebeat 9.5.4)_
+- [x] Configurar el módulo `system.auth` para capturar logs SSH _(19/10/2026; sustituido por un input `filestream` sobre `/var/log/auth.log`, porque el módulo necesita Elasticsearch; ver DEC-002)_
+- [x] Probar que Filebeat detecta líneas nuevas en `/var/log/auth.log` _(19/10/2026; prueba con marcadores `logger`)_
+- [x] Decidir el output: directo a tu API (Opción A) o vía Elasticsearch (Opción B) _(19/10/2026; ni A ni B: `output.file` + reenviador propio, ver DEC-002 y DEC-009)_
+- [x] Configurar el output elegido en `filebeat.yml` _(19/10/2026)_
+- [x] Crear el endpoint `/ingest` en tu backend para recibir eventos _(19/10/2026; idempotente, ver DEC-010)_
+- [x] Verificar que un evento real (ej. login SSH fallido) llega correctamente al backend _(21-22/10/2026; intentos SSH fallidos reales llegan a SQLite)_
 - [ ] (Opcional) Añadir el módulo `nginx` para capturar tráfico HTTP
-- [ ] Documentar la configuración final de Filebeat usada
+- [ ] Documentar la configuración final de Filebeat usada _(parcial: DEC-002 y DEC-009; falta la sección de instalación del README)_
 
-    **Notas de esta fase:**
+📌 **Notas de esta fase:**
+
+- Evento real de Filebeat sin campos parseados: la hora, el programa y la IP están dentro de `message`. `@timestamp` es la hora de lectura (retraso observado de 2,6 a 7 s).
+- `output.file` genera `events-AAAAMMDD.ndjson`; tras reiniciar Filebeat, un fichero nuevo `events-AAAAMMDD-1.ndjson`. Rotación por tamaño sin verificar.
+- Filebeat no tenía política de reinicio y se quedó parado tras apagar el ordenador; añadido `restart: unless-stopped`.
+- Latencia medida una vez: unos 19 s entre la hora de la línea de log y el envío del reenviador.
 
 ---
 
@@ -69,14 +77,17 @@ _(Actualiza manualmente el estado: ⬜ No iniciada / 🟡 En curso / ✅ Complet
 
 **Objetivo:** convertir los eventos de distintas fuentes a un esquema común.
 
-- [ ] Diseñar el esquema interno de eventos (campos: `timestamp`, `source_ip`, `event_type`, `severity`, `raw_data`, etc.)
-- [ ] Escribir el adaptador que traduce de ECS (formato de Filebeat) a tu esquema interno
-- [ ] Probar la normalización con eventos SSH reales
+- [x] Diseñar el esquema interno de eventos (campos: `timestamp`, `source_ip`, `event_type`, `severity`, `raw_data`, etc.) _(21/10/2026; añadidos `username`, `port`, `host`, `raw_event_id`)_
+- [x] Escribir el adaptador que traduce de ECS (formato de Filebeat) a tu esquema interno _(21/10/2026; expresiones regulares sobre `message`, ver DEC-010)_
+- [x] Probar la normalización con eventos SSH reales _(22/10/2026; 5 eventos reales normalizados; falta una línea real de login correcto)_
 - [ ] (Si se añadió Nginx) Probar la normalización con eventos HTTP reales
-- [ ] Guardar los eventos normalizados en base de datos (SQLite para empezar)
+- [x] Guardar los eventos normalizados en base de datos (SQLite para empezar) _(22/10/2026)_
 - [ ] Documentar el esquema de eventos elegido y su justificación (CEF / OCSF como referencia)
 
-    **Notas de esta fase:**
+📌 **Notas de esta fase:**
+
+- Solo se normalizan `Failed password`, `Invalid user` y `Accepted ...`; `pam_unix` y `Connection closed` se descartan para que un intento fallido no cuente varias veces.
+- Pendiente: capturar una línea real de `Accepted password` y probar con claves públicas y con `hydra`.
 
 ---
 
@@ -92,7 +103,7 @@ _(Actualiza manualmente el estado: ⬜ No iniciada / 🟡 En curso / ✅ Complet
 - [ ] (Opcional) Investigar el formato Sigma y adaptar 1-2 reglas Sigma existentes a tu motor
 - [ ] Documentar cada regla implementada y su lógica
 
-    **Notas de esta fase:**
+📌 **Notas de esta fase:**
 
 ---
 
@@ -110,7 +121,7 @@ _(Actualiza manualmente el estado: ⬜ No iniciada / 🟡 En curso / ✅ Complet
 - [ ] Probar el flujo completo: alerta → playbook → acción ejecutada
 - [ ] Documentar el diseño del motor de playbooks (justificar por qué es extensible)
 
-    **Notas de esta fase:**
+📌 **Notas de esta fase:**
 
 ---
 
@@ -126,7 +137,7 @@ _(Actualiza manualmente el estado: ⬜ No iniciada / 🟡 En curso / ✅ Complet
 - [ ] Implementar el registro de incidentes en base de datos (histórico completo)
 - [ ] Documentar cada acción de respuesta implementada
 
-    **Notas de esta fase:**
+📌 **Notas de esta fase:**
 
 ---
 
@@ -144,7 +155,7 @@ _(Actualiza manualmente el estado: ⬜ No iniciada / 🟡 En curso / ✅ Complet
 - [ ] Revisar que el dashboard se actualiza correctamente (refresco manual o `streamlit-autorefresh`)
 - [ ] Cuidar el diseño visual mínimo (colores, orden, legibilidad)
 
-    **Notas de esta fase:**
+📌 **Notas de esta fase:**
 
 ---
 
@@ -159,7 +170,7 @@ _(Actualiza manualmente el estado: ⬜ No iniciada / 🟡 En curso / ✅ Complet
 - [ ] Grabar un vídeo de la demo como respaldo (por si algo falla en directo)
 - [ ] Preparar un guion breve de la demo para la presentación
 
-    **Notas de esta fase:**
+📌 **Notas de esta fase:**
 
 ---
 
@@ -176,7 +187,7 @@ _(Actualiza manualmente el estado: ⬜ No iniciada / 🟡 En curso / ✅ Complet
 - [ ] Revisar y pulir el documento final
 - [ ] Preparar las diapositivas de la defensa
 
-    **Notas de esta fase:**
+📌 **Notas de esta fase:**
 
 ---
 
@@ -198,7 +209,7 @@ _(Actualiza manualmente el estado: ⬜ No iniciada / 🟡 En curso / ✅ Complet
 - [ ] Integrar el mapeo de detecciones con el marco MITRE ATT&CK
 - [ ] Migrar la base de datos de SQLite a PostgreSQL
 
-    **Notas de esta fase:**
+📌 **Notas de esta fase:**
 
 ---
 
@@ -206,10 +217,11 @@ _(Actualiza manualmente el estado: ⬜ No iniciada / 🟡 En curso / ✅ Complet
 
 > Cada vez que cierres una fase, resume aquí en una línea qué se hizo y cuándo.
 
-| Fecha        | Fase     | Resumen de lo realizado |
-| ------------ | -------- | ----------------------- |
-| _dd/mm/aaaa_ | _Fase X_ | _Resumen breve_         |
-|              |          |                         |
+| Fecha      | Fase   | Resumen de lo realizado                                                                                            |
+| ---------- | ------ | ------------------------------------------------------------------------------------------------------------------ |
+| 21/09/2026 | Fase 0 | Repositorio en GitHub, estructura de carpetas, README, `docker-compose.yml` con backend y dashboard.               |
+| 19/10/2026 | Fase 1 | Filebeat (Docker) lee `auth.log` real y escribe NDJSON; `/ingest` y reenviador propio (DEC-002 revisada, DEC-009). |
+| 22/10/2026 | Fase 2 | Normalización de eventos `sshd` y guardado en `events` (DEC-010); 40 tests pasando en el contenedor.               |
 
 ---
 
@@ -217,5 +229,7 @@ _(Actualiza manualmente el estado: ⬜ No iniciada / 🟡 En curso / ✅ Complet
 
 > Anota aquí cualquier duda, bloqueo técnico o decisión que necesites consultar (con tu tutor, con compañeros, o en tus sesiones de trabajo).
 
-- [ ]
-- [ ]
+- [ ] SQLite sobre un montaje de `C:\` en Docker Desktop: funciona en las pruebas, pero no se ha probado con concurrencia ni con carga.
+- [ ] `/ingest` sin autenticación (mitigado publicando el puerto solo en `127.0.0.1`).
+- [ ] Objetivo de ataque aislado (Metasploitable o contenedor) para la Fase 7.
+- [ ] Fase 3: regla de fuerza bruta SSH (depende de tener tiempo; ver planificación de la memoria).
