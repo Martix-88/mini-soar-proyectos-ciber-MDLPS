@@ -1,0 +1,60 @@
+# Registro del uso de la IA
+
+> Registro del uso de IA en el desarrollo del Mini-SOAR. Complementa el apartado 6 de la memoria de la segunda entrega y las decisiones de [`DECISIONS.md`](DECISIONS.md) (DEC-008). Se elaboró a posteriori a partir de la conversación de trabajo; a partir de la segunda entrega se actualiza con cada tarea.
+
+## Herramientas
+
+- **Claude** (Anthropic), únicamente en modo conversación. **Claude Code no se ha utilizado**, aunque la primera entrega lo preveía.
+- La IA **no** forma parte del sistema (DEC-008): la detección y la respuesta son deterministas.
+
+## Escala de automatización
+
+| Nivel | Descripción |
+| --- | --- |
+| N1 | Asistencia puntual: consultas y explicaciones |
+| N2 | Generación de fragmentos revisados línea a línea |
+| N3 | Generación de ficheros completos con pruebas, validados después por la alumna mediante ejecución |
+| N4 | Desarrollo agéntico completo: la IA ejecuta, prueba y aplica cambios sin intervención. **No se ha usado** |
+
+## Registro por tarea
+
+| Fecha | Tarea | Nivel | Qué hizo la IA | Qué hizo la alumna | Validación |
+| --- | --- | --- | --- | --- | --- |
+| Entrega 1 | Planteamiento, análisis de herramientas y memoria | N3 | Borradores y estructura | Decidió el planteamiento y revisó | Revisión manual |
+| 21/09 | Esqueleto: `docker-compose.yml`, FastAPI, Streamlit, Dockerfiles | N3 | Generó los ficheros | Los colocó y los ejecutó después | `docker compose up` |
+| 19/10 | Configuración de Filebeat y diagnóstico de la lectura de logs | N2 | Propuso configuración y pruebas | Ejecutó y aportó las salidas | Marcas con `logger` (P1) |
+| 19–22/10 | `/ingest`, normalizador, reenviador y Dockerfile | N3 | Generó y probó los ficheros en su entorno | Los validó en el suyo y decidió el diseño | pytest, integración, ejecución real |
+| 21–22/10 | Tests (40) y script de integración | N3 | Generó los tests | Ejecutó tests y herramientas de calidad | `40 passed`, ruff, bandit, pip-audit |
+| 19–22/10 | Depuración de incidencias de Docker y WSL | N1–N2 | Diagnosticó a partir de las salidas | Ejecutó los comandos y reportó | Ejecución real |
+| 19–22/10 | Documentación: DECISIONS, ROADMAP, README y memoria | N3 | Redactó los documentos | Los revisó y los incorporó al repositorio | Revisión manual |
+| 21–25/10 | Comprobación del estado del repositorio | N1 | Leyó el repositorio y la base de datos **solo en modo lectura**, con autorización | Concedió el acceso | — |
+
+La IA no ha hecho commits ni ha ejecutado comandos que modifiquen el equipo de la alumna. Todos los commits los ha hecho la alumna.
+
+## Errores de la IA detectados y corregidos
+
+| # | Error o comportamiento incorrecto | Detección | Corrección |
+| --- | --- | --- | --- |
+| 1 | Propuso `output.http` en Filebeat, que no existe | Documentación oficial | `output.file` + reenviador (DEC-002 rev., DEC-009) |
+| 2 | Supuso campos parseados por `system.auth` sin Elasticsearch | Evento real | Normalizador propio (DEC-010) |
+| 3 | Etiqueta de imagen mal escrita, falta `--strict.perms=false`, `version:` obsoleta | Errores de arranque y `docker compose config` | Corregidos |
+| 4 | Criterio de validación insuficiente (tamaño/fecha de `auth.log`) | Revisión crítica | Marcas únicas con `logger` |
+| 5 | Comando de inspección que creó un volumen sin etiquetas y dio salida vacía engañosa | Salida inesperada | Recrear el volumen con Compose |
+| 6 | Supuso orden de ficheros rotados por nombre | `events-20261019-1.ndjson` | Orden por (fecha, número) |
+| 7 | Contador del reenviador incluía líneas rechazadas | Test de integración | Corregido |
+| 8 | JSON corrupto reintentado en cada arranque | Test de migración | Se marca como procesado |
+| 9 | Previsión errónea de avisos de `ruff` (2 frente a 6) | Ejecución en el contenedor | `UP017` corregido; `EXE002` ignorado y justificado |
+| 10 | Instrucciones sin indicar la terminal | Filebeat sin eventos nuevos | Norma: todo en la terminal de WSL |
+
+## Límites encontrados
+
+- Afirma con seguridad capacidades inexistentes y puede repetirlo.
+- Sus pruebas en un entorno propio no sustituyen la ejecución en el entorno real.
+- Puede dar por supuestos detalles del entorno o prever mal el resultado de una herramienta.
+
+## Reglas de uso desde ahora
+
+1. Toda afirmación técnica se verifica con documentación oficial o ejecución; se indica qué está verificado y qué no.
+2. Los ficheros se entregan y validan uno a uno.
+3. Las instrucciones indican siempre en qué terminal se ejecutan.
+4. Una rama por tarea y la línea `Asistido-por: Claude` en los commits nuevos *(compromiso para la siguiente etapa; no se aplicó en las anteriores y el historial no se ha reescrito)*.
