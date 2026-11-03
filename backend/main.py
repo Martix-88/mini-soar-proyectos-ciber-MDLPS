@@ -6,8 +6,9 @@ Flujo actual (Fases 1-2):
     -> lo guarda en bruto en raw_events (registro de auditoria, idempotente)
     -> lo normaliza (normalizer.py) y, si es un evento SSH de interes, lo guarda en events
 
+    -> el motor de deteccion (detector.py, Fase 3) evalua el evento normalizado y puede crear una alerta
+
 Pendiente en fases posteriores:
-  - Fase 3: motor de deteccion (reglas)
   - Fase 4: motor de orquestacion (playbooks)
   - Fase 5: acciones de respuesta
 """
@@ -23,6 +24,7 @@ from typing import Any
 
 from fastapi import FastAPI
 
+import detector
 from normalizer import normalize
 
 log = logging.getLogger("mini-soar")
@@ -51,9 +53,10 @@ def get_connection() -> sqlite3.Connection:
     return sqlite3.connect(get_db_path(), timeout=10)
 
 
-def _insert_event(conn: sqlite3.Connection, norm: dict[str, Any], message: str, raw_event_id: int) -> None:
+def _insert_event(conn: sqlite3.Connection, norm: dict[str, Any], message: str, raw_event_id: int) -> bool:
+    """Guarda el evento normalizado y lo pasa al motor de deteccion. Devuelve True si se ha guardado."""
     # INSERT OR IGNORE + indice unico en raw_event_id: un evento en bruto genera como mucho un evento normalizado.
-    conn.execute(
+    cur = conn.execute(
         "INSERT OR IGNORE INTO events "
         "(timestamp, source_ip, event_type, severity, raw_data, username, port, host, raw_event_id) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -62,6 +65,14 @@ def _insert_event(conn: sqlite3.Connection, norm: dict[str, Any], message: str, 
             message, norm["username"], norm["port"], norm["host"], raw_event_id,
         ),
     )
+    inserted = cur.rowcount == 1
+    if inserted:
+        # Un fallo del motor de deteccion NUNCA debe perder el evento ni hacer fallar la peticion.
+        try:
+            detector.evaluate(conn, norm)
+        except Exception:
+            log.exception("Error en el motor de deteccion; el evento se conserva sin evaluar")
+    return inserted
 
 
 def backfill(conn: sqlite3.Connection) -> int:
@@ -123,6 +134,7 @@ def init_db() -> None:
             if column not in existing:
                 conn.execute(ddl)
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_events_raw_event_id ON events(raw_event_id)")
+        detector.init_schema(conn)  # tabla alerts (Fase 3)
         conn.commit()
         pending = backfill(conn)
         if pending:
@@ -175,7 +187,6 @@ def ingest(event: dict[str, Any]):
     peticion (el reenviador reintentaria sin fin): el evento queda en bruto con
     processed=0 y se normaliza al reiniciar.
     """
-    # TODO (Fase 3): pasar el evento normalizado al motor de deteccion
     try:
         norm = normalize(event)
         processed = 1
@@ -199,4 +210,4 @@ def ingest(event: dict[str, Any]):
         conn.commit()  # raw_events y events en la misma transaccion
     finally:
         conn.close()
-    return {"received": True, "stored": stored, "normalized": normalized}
+    return {"received": True, "stored": stored, "normalized": normalized}
