@@ -7,10 +7,10 @@ Flujo actual (Fases 1-2):
     -> lo normaliza (normalizer.py) y, si es un evento SSH de interes, lo guarda en events
 
     -> el motor de deteccion (detector.py, Fase 3) evalua el evento normalizado y puede crear una alerta
+    -> si se crea una alerta, el motor de orquestacion (orchestrator.py, Fase 4) ejecuta sus playbooks
 
 Pendiente en fases posteriores:
-  - Fase 4: motor de orquestacion (playbooks)
-  - Fase 5: acciones de respuesta
+  - Fase 5: acciones de respuesta reales (iptables, Telegram)
 """
 
 import hashlib
@@ -25,6 +25,7 @@ from typing import Any
 from fastapi import FastAPI
 
 import detector
+import orchestrator
 from normalizer import normalize
 
 log = logging.getLogger("mini-soar")
@@ -68,10 +69,16 @@ def _insert_event(conn: sqlite3.Connection, norm: dict[str, Any], message: str, 
     inserted = cur.rowcount == 1
     if inserted:
         # Un fallo del motor de deteccion NUNCA debe perder el evento ni hacer fallar la peticion.
+        alert_id = None
         try:
-            detector.evaluate(conn, norm)
+            alert_id = detector.evaluate(conn, norm)
         except Exception:
             log.exception("Error en el motor de deteccion; el evento se conserva sin evaluar")
+        if alert_id is not None:
+            try:
+                orchestrator.run(conn, alert_id)
+            except Exception:
+                log.exception("Error en el motor de orquestacion; la alerta %s se conserva", alert_id)
     return inserted
 
 
@@ -135,6 +142,7 @@ def init_db() -> None:
                 conn.execute(ddl)
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_events_raw_event_id ON events(raw_event_id)")
         detector.init_schema(conn)  # tabla alerts (Fase 3)
+        orchestrator.init_schema(conn)  # tablas incidents y action_log (Fase 4)
         conn.commit()
         pending = backfill(conn)
         if pending:

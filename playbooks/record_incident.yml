@@ -1,0 +1,6 @@
+name: record_incident
+description: Registra un incidente en la base de datos por cada alerta.
+trigger:
+  rule: "*"
+actions:
+  - type: record_incident

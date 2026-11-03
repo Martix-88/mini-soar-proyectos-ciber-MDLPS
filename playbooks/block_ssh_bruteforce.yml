@@ -1,0 +1,10 @@
+name: block_ssh_bruteforce
+description: Bloquea la IP que hace fuerza bruta por SSH durante una hora.
+trigger:
+  rule: ssh_brute_force
+conditions:
+  min_severity: high
+actions:
+  - type: block_ip
+    ip: "{{ alert.source_ip }}"
+    duration_minutes: 60
