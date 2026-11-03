@@ -20,7 +20,7 @@ Decisión tomada: la IA se usa **únicamente como apoyo al desarrollo**, con sup
 | Fase 1 — Ingesta (Filebeat)                                           | 🟡 Casi lista  | ~90%         |
 | Fase 2 — Normalización                                                | 🟡 En curso    | ~80%         |
 | Fase 3 — Motor de detección                                           | 🟡 En curso    | ~50%         |
-| Fase 4 — Motor de orquestación (playbooks)                            | ⬜ No iniciada | 0%           |
+| Fase 4 — Motor de orquestación (playbooks)                            | 🟡 En curso    | ~80%         |
 | Fase 5 — Capa de respuesta                                            | ⬜ No iniciada | 0%           |
 | Fase 6 — Dashboard                                                    | ⬜ No iniciada | 0%           |
 | Fase 7 — Entorno de pruebas y demo                                    | ⬜ No iniciada | 0%           |
@@ -115,17 +115,20 @@ _(Actualiza manualmente el estado: ⬜ No iniciada / 🟡 En curso / ✅ Complet
 
 **Objetivo:** decidir automáticamente qué acción tomar ante cada alerta.
 
-- [ ] Diseñar el esquema YAML de un playbook (trigger, conditions, actions)
-- [ ] Implementar el parser que lee los playbooks desde ficheros YAML
-- [ ] Implementar el motor que, al recibir una alerta, busca el playbook correspondiente y lo ejecuta
-- [ ] Crear el playbook 1: bloqueo de IP ante fuerza bruta SSH
-- [ ] Crear el playbook 2: notificación ante cualquier alerta de severidad alta
-- [ ] Crear el playbook 3: registro del incidente en base de datos
+- [x] Diseñar el esquema YAML de un playbook (trigger, conditions, actions) — 03/11/2026, DEC-013
+- [x] Implementar el parser que lee los playbooks desde ficheros YAML — `backend/orchestrator.py`
+- [x] Implementar el motor que, al recibir una alerta, busca el playbook correspondiente y lo ejecuta
+- [x] Crear el playbook 1: bloqueo de IP ante fuerza bruta SSH (la acción es simulada hasta la Fase 5)
+- [x] Crear el playbook 2: notificación ante cualquier alerta de severidad alta (acción simulada hasta la Fase 5)
+- [x] Crear el playbook 3: registro del incidente en base de datos
 - [ ] (Opcional) Crear un 4º playbook para la segunda regla de detección
-- [ ] Probar el flujo completo: alerta → playbook → acción ejecutada
-- [ ] Documentar el diseño del motor de playbooks (justificar por qué es extensible)
+- [x] Probar el flujo completo: alerta → playbook → acción ejecutada — 03/11/2026, con intentos fallidos reales de SSH
+- [x] Documentar el diseño del motor de playbooks (justificar por qué es extensible) — DEC-013
 
 📌 **Notas de esta fase:**
+
+- `block_ip` y `notify_telegram` están simuladas (se registran con estado `simulated`); las versiones reales son la Fase 5.
+- `block_ip` no actúa sobre loopback, así que una demostración de bloqueo simulado necesita un ataque desde otra IP.
 
 ---
 
@@ -227,6 +230,7 @@ _(Actualiza manualmente el estado: ⬜ No iniciada / 🟡 En curso / ✅ Complet
 | 19/10/2026 | Fase 1 | Filebeat (Docker) lee `auth.log` real y escribe NDJSON; `/ingest` y reenviador propio (DEC-002 revisada, DEC-009). |
 | 22/10/2026 | Fase 2 | Normalización de eventos `sshd` y guardado en `events` (DEC-010); 40 tests pasando en el contenedor.               |
 | 03/11/2026 | Fase 3 | Primera regla (fuerza bruta SSH, DEC-012): alertas en `alerts`; 58 tests; probada con intentos fallidos reales.    |
+| 03/11/2026 | Fase 4 | Motor de playbooks YAML (DEC-013): 3 playbooks, acciones registradas en `action_log`; 99 tests; probado de extremo a extremo. |
 
 ---
 

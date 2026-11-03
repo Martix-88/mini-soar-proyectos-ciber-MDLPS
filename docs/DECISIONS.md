@@ -161,6 +161,24 @@
 
 ---
 
+## DEC-013 — Motor de orquestación: playbooks YAML con acciones de lista cerrada
+
+- **Contexto:** la Fase 4 debe decidir qué hacer ante cada alerta de forma declarativa, sin tocar el código. El propio diseño de la primera entrega fija que las acciones posibles se limitan a las definidas en los playbooks y que los parámetros se validan antes de ejecutarse.
+- **Decisión:** `backend/orchestrator.py` carga los ficheros `playbooks/*.yml`, y cuando el detector crea una alerta ejecuta los playbooks que encajan, registrando cada acción en `action_log`.
+    - **Formato:** `name`, `trigger.rule` (la regla que dispara el playbook, o `*` para cualquiera), `conditions` opcionales (`min_severity`, `min_event_count`) y una lista de `actions`.
+    - **Acciones permitidas** (lista cerrada): `record_incident` (real, escribe en `incidents`), `block_ip` y `notify_telegram` (**simuladas** hasta la Fase 5; se registran con estado `simulated`). Un playbook con una acción o un parámetro desconocido se rechaza entero al cargarlo; un playbook roto no impide cargar los demás.
+    - **Seguridad:** `yaml.safe_load`; tamaño máximo por fichero; las plantillas `{{ alert.campo }}` solo sustituyen campos de la alerta, sin evaluar expresiones; nada de lo que viene de un log se ejecuta. `block_ip` valida la IP y no actúa sobre loopback, dirección sin especificar, multicast ni enlace local, ni sobre las de la variable `NEVER_BLOCK_IPS`, para que el sistema no pueda bloquear a su propio administrador.
+    - **Ejecución:** los playbooks se recargan en cada alerta (se pueden editar sin reiniciar); cada playbook se ejecuta una sola vez por alerta; si una acción falla se registra como `failed` y se continúa con las siguientes; un fallo del motor no pierde la alerta ni hace fallar la petición.
+    - **Playbooks incluidos:** `block_ssh_bruteforce`, `notify_high_severity` y `record_incident`.
+- **Extensibilidad:** una regla o una respuesta nueva se añaden con un fichero YAML y, si hace falta una acción nueva, una función en `ACTIONS` y su entrada en `ACTION_PARAMS`.
+- **Alternativas consideradas:** plantillas Jinja2 (descartada: añade una dependencia y permite expresiones); comandos de shell dentro del YAML (descartada: ejecutaría texto configurable); ejecutar las acciones en una cola asíncrona (aplazada, ver limitaciones); un único playbook por alerta (descartada: los tres playbooks incluidos dependen de condiciones distintas).
+- **Justificación:** el valor del proyecto está en la orquestación declarativa; una lista cerrada de acciones y la validación al cargar mantienen el comportamiento determinista y auditable, que es lo que exige DEC-008.
+- **Evidencia:** 99 tests pasan en el contenedor del backend (41 nuevos en `backend/tests/test_orchestrator.py`). Prueba real del 03/11/2026 con intentos fallidos de SSH desde `127.0.0.1`: una alerta ejecutó los tres playbooks (`block_ip` omitida por IP protegida, `notify_telegram` simulada, `record_incident` hecha) y generó una fila en `incidents`.
+- **Limitaciones conocidas:** `block_ip` y `notify_telegram` no hacen nada real todavía; las acciones se ejecutan dentro de la petición de `/ingest`, así que una acción lenta (por ejemplo, una llamada a Telegram) bloquearía la ingesta y habrá que sacarla a una cola en la Fase 5; los playbooks se ejecutan al crear la alerta, por lo que su resumen refleja el número de eventos en ese momento (5), aunque la alerta siga creciendo; las condiciones se limitan a la severidad y al número de eventos; los textos que vienen de los logs (por ejemplo, el nombre de usuario) se incluyen tal cual en los mensajes, sin ejecutarse pero sin sanear para su presentación; no hay acción de desbloqueo.
+- **Estado:** ✅ Adoptada
+
+---
+
 ## Plantilla para nuevas entradas
 
 ```markdown
