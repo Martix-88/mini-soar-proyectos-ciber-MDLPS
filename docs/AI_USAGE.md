@@ -27,9 +27,11 @@
 | 21–22/10 | Tests (40) y script de integración | N3 | Generó los tests | Ejecutó tests y herramientas de calidad | `40 passed`, ruff, bandit, pip-audit |
 | 19–22/10 | Depuración de incidencias de Docker y WSL | N1–N2 | Diagnosticó a partir de las salidas | Ejecutó los comandos y reportó | Ejecución real |
 | 19–22/10 | Documentación: DECISIONS, ROADMAP, README y memoria | N3 | Redactó los documentos | Los revisó y los incorporó al repositorio | Revisión manual |
+| 03/11 | `docs/LOGS.md`: logs de entrada de la herramienta | N3 | Redactó el documento con las líneas reales | Aportó las líneas desde `raw_events` y lo incorporó | Contraste con la tabla `events`; recuento sin cambios tras los arranques de `sshd` (5 eventos) |
+| 03/11 | Fase 3: regla de fuerza bruta (`detector.py`, `test_detector.py`, cambios en `main.py`) y documentación | N3 | Diseñó y generó el código y los tests; probó en su entorno (58 tests) y escribió los ficheros en la carpeta del repositorio | Ejecutó los 58 tests en su contenedor, hizo el ataque a mano y aportó las salidas | `58 passed`, alerta real en `alerts` (6 fallos en 24 s) |
 | 21–25/10 | Comprobación del estado del repositorio | N1 | Leyó el repositorio y la base de datos **solo en modo lectura**, con autorización | Concedió el acceso | — |
 
-La IA no ha hecho commits ni ha ejecutado comandos que modifiquen el equipo de la alumna. Todos los commits los ha hecho la alumna.
+La IA no ha hecho commits: todos los commits los hace la alumna. Sí ha **escrito ficheros directamente en la carpeta del repositorio** de la alumna mediante el acceso concedido (`README.md` y `docs/AI_USAGE.md` el 25/10; los ficheros de la Fase 3 y esta documentación el 03/11); la alumna los ejecuta y los versiona. Antes de la segunda entrega esto no figuraba en el registro.
 
 ## Errores de la IA detectados y corregidos
 
@@ -45,6 +47,7 @@ La IA no ha hecho commits ni ha ejecutado comandos que modifiquen el equipo de l
 | 8 | JSON corrupto reintentado en cada arranque | Test de migración | Se marca como procesado |
 | 9 | Previsión errónea de avisos de `ruff` (2 frente a 6) | Ejecución en el contenedor | `UP017` corregido; `EXE002` ignorado y justificado |
 | 10 | Instrucciones sin indicar la terminal | Filebeat sin eventos nuevos | Norma: todo en la terminal de WSL |
+| 11 | Propuso que la regla de fuerza bruta contara `ssh_invalid_user` y `ssh_failed_login` juntos, lo que cuenta de más (un usuario inexistente genera ambos) | Revisión de las líneas reales de `sshd` antes de escribir el código | La regla cuenta solo `ssh_failed_login`; test específico y DEC-012 |
 
 ## Límites encontrados
 
