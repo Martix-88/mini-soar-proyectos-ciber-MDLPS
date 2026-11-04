@@ -144,6 +144,23 @@
 
 ---
 
+## DEC-012 — Primera regla de detección: fuerza bruta SSH (`ssh_brute_force`)
+
+- **Contexto:** la Fase 3 necesita una primera regla que convierta los eventos normalizados en alertas. En las líneas reales de `sshd`, un usuario inexistente genera una línea `Invalid user` y además un `Failed password` por cada contraseña probada (por ejemplo, 2 contraseñas = 3 eventos para 2 intentos).
+- **Decisión:** `backend/detector.py` genera una alerta cuando una misma IP acumula **5 eventos `ssh_failed_login` en 60 segundos** (ventana inclusiva en ambos extremos). Los valores se pueden cambiar con `BRUTE_FORCE_THRESHOLD` y `BRUTE_FORCE_WINDOW_SECONDS`.
+    - Solo se cuenta `ssh_failed_login`; `ssh_invalid_user` no cuenta, porque duplicaría el primer intento.
+    - La ventana se mide con la hora de los eventos (la del log), no con el reloj del servidor.
+    - Solo cuentan los eventos ya guardados en `events`, de modo que un reenvío duplicado no suma dos veces.
+    - Un ataque sostenido genera **una** alerta (tabla `alerts`, gravedad `high`, estado `new`) que se actualiza mientras la IP siga fallando dentro de la ventana; si para y vuelve después, se crea otra.
+    - El detector se ejecuta al guardar cada evento normalizado, también al normalizar pendientes al arrancar. Un fallo del detector no pierde el evento ni hace fallar la petición.
+- **Alternativas consideradas:** contar también `ssh_invalid_user` (descartada: cuenta de más); medir la ventana con el reloj del servidor (descartada: el retraso de Filebeat es variable, ver DEC-010); una alerta por cada evento por encima del umbral (descartada: inunda la tabla); reglas declarativas en YAML (aplazado a la Fase 4, de momento la regla está en Python).
+- **Justificación:** los valores 5 y 60 son los del ejemplo del roadmap y sirven como punto de partida; no están calibrados. Se decide con las líneas reales capturadas, antes de escribir el código.
+- **Evidencia:** 58 tests pasan en el contenedor del backend (18 nuevos en `backend/tests/test_detector.py`). Prueba real del 03/11/2026 contra el `sshd` de WSL: dos conexiones `ssh` con contraseñas incorrectas dieron 6 fallos en 24 s y generaron una única alerta (`event_count = 6`); los 2 `ssh_invalid_user` de esas conexiones no se contaron.
+- **Limitaciones conocidas:** todos los eventos de prueba vienen de `127.0.0.1`, así que no se ha probado con varios atacantes reales distintos; el umbral y la ventana no se han calibrado ni se han medido falsos positivos; si el detector falla, esa alerta se pierde (el evento ya figura como procesado y no se reevalúa); los eventos que llegan desordenados pueden no disparar la alerta; solo cubre `sshd`.
+- **Estado:** ✅ Adoptada (valores 🟡 a calibrar)
+
+---
+
 ## Plantilla para nuevas entradas
 
 ```markdown

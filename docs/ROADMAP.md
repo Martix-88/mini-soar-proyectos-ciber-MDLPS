@@ -19,7 +19,7 @@ Decisión tomada: la IA se usa **únicamente como apoyo al desarrollo**, con sup
 | Fase 0 — Preparación                                                  | 🟡 En curso    | ~70%         |
 | Fase 1 — Ingesta (Filebeat)                                           | 🟡 Casi lista  | ~90%         |
 | Fase 2 — Normalización                                                | 🟡 En curso    | ~80%         |
-| Fase 3 — Motor de detección                                           | ⬜ No iniciada | 0%           |
+| Fase 3 — Motor de detección                                           | 🟡 En curso    | ~50%         |
 | Fase 4 — Motor de orquestación (playbooks)                            | ⬜ No iniciada | 0%           |
 | Fase 5 — Capa de respuesta                                            | ⬜ No iniciada | 0%           |
 | Fase 6 — Dashboard                                                    | ⬜ No iniciada | 0%           |
@@ -95,15 +95,19 @@ _(Actualiza manualmente el estado: ⬜ No iniciada / 🟡 En curso / ✅ Complet
 
 **Objetivo:** analizar eventos normalizados y generar alertas cuando corresponda.
 
-- [ ] Definir la primera regla de detección: fuerza bruta SSH (ej. >5 intentos fallidos en 60s desde la misma IP)
-- [ ] Implementar el motor de reglas (evaluación de condiciones sobre eventos)
-- [ ] Probar la regla generando un ataque real con `hydra` contra la VM vulnerable
+- [x] Definir la primera regla de detección: fuerza bruta SSH (5 intentos fallidos en 60 s desde la misma IP) — 03/11/2026, DEC-012
+- [x] Implementar el motor de reglas (evaluación de condiciones sobre eventos) — `backend/detector.py`, 03/11/2026
+- [x] Probar la regla con intentos fallidos reales contra el `sshd` de WSL (hechos a mano) — 03/11/2026: 6 fallos en 24 s, 1 alerta
+- [ ] Probar la regla con un ataque automatizado contra el objetivo aislado (Fase 7)
 - [ ] Definir una segunda regla (ej. escaneo de puertos, o patrón sospechoso en logs Nginx)
-- [ ] Guardar las alertas generadas en base de datos
+- [x] Guardar las alertas generadas en base de datos — tabla `alerts`, 03/11/2026
 - [ ] (Opcional) Investigar el formato Sigma y adaptar 1-2 reglas Sigma existentes a tu motor
-- [ ] Documentar cada regla implementada y su lógica
+- [ ] Documentar cada regla implementada y su lógica (la primera, en DEC-012)
 
 📌 **Notas de esta fase:**
+
+- La regla cuenta solo `ssh_failed_login`: `ssh_invalid_user` se escribe además del primer fallo de un usuario inexistente y duplicaría el intento.
+- Los valores 5/60 no están calibrados y todos los eventos de prueba vienen de `127.0.0.1`.
 
 ---
 
@@ -222,6 +226,7 @@ _(Actualiza manualmente el estado: ⬜ No iniciada / 🟡 En curso / ✅ Complet
 | 21/09/2026 | Fase 0 | Repositorio en GitHub, estructura de carpetas, README, `docker-compose.yml` con backend y dashboard.               |
 | 19/10/2026 | Fase 1 | Filebeat (Docker) lee `auth.log` real y escribe NDJSON; `/ingest` y reenviador propio (DEC-002 revisada, DEC-009). |
 | 22/10/2026 | Fase 2 | Normalización de eventos `sshd` y guardado en `events` (DEC-010); 40 tests pasando en el contenedor.               |
+| 03/11/2026 | Fase 3 | Primera regla (fuerza bruta SSH, DEC-012): alertas en `alerts`; 58 tests; probada con intentos fallidos reales.    |
 
 ---
 
@@ -232,4 +237,4 @@ _(Actualiza manualmente el estado: ⬜ No iniciada / 🟡 En curso / ✅ Complet
 - [ ] SQLite sobre un montaje de `C:\` en Docker Desktop: funciona en las pruebas, pero no se ha probado con concurrencia ni con carga.
 - [ ] `/ingest` sin autenticación (mitigado publicando el puerto solo en `127.0.0.1`).
 - [ ] Objetivo de ataque aislado (Metasploitable o contenedor) para la Fase 7.
-- [ ] Fase 3: regla de fuerza bruta SSH (depende de tener tiempo; ver planificación de la memoria).
+- [x] Fase 3: regla de fuerza bruta SSH — hecha el 03/11/2026. Faltan la segunda regla y la prueba con un ataque automatizado.
