@@ -22,7 +22,7 @@ Decisión tomada: la IA se usa **únicamente como apoyo al desarrollo**, con sup
 | Fase 3 — Motor de detección                                           | 🟡 En curso    | ~50%         |
 | Fase 4 — Motor de orquestación (playbooks)                            | 🟡 En curso    | ~80%         |
 | Fase 5 — Capa de respuesta                                            | ⬜ No iniciada | 0%           |
-| Fase 6 — Dashboard                                                    | ⬜ No iniciada | 0%           |
+| Fase 6 — Dashboard                                                    | 🟡 En curso    | ~75%         |
 | Fase 7 — Entorno de pruebas y demo                                    | ⬜ No iniciada | 0%           |
 | Fase 8 — Documentación y memoria                                      | ⬜ No iniciada | 0%           |
 | Fase 9 — Extensiones para TFG (línea futura, fuera de alcance actual) | ⏸️ Aparcada    | —            |
@@ -152,17 +152,22 @@ _(Actualiza manualmente el estado: ⬜ No iniciada / 🟡 En curso / ✅ Complet
 
 **Objetivo:** visualizar el estado del sistema y el histórico de incidentes.
 
-- [ ] Montar el esqueleto de la app en Streamlit
-- [ ] Vista 1: línea temporal de incidentes detectados
-- [ ] Vista 2: listado de IPs bloqueadas actualmente (con tiempo restante)
-- [ ] Vista 3: histórico de playbooks ejecutados
-- [ ] Vista 4: métricas básicas (nº de incidentes, tiempo medio de respuesta)
-- [ ] Conectar el dashboard a la base de datos real del sistema
-- [ ] Añadir caché (`@st.cache_data`) a las consultas pesadas
-- [ ] Revisar que el dashboard se actualiza correctamente (refresco manual o `streamlit-autorefresh`)
-- [ ] Cuidar el diseño visual mínimo (colores, orden, legibilidad)
+- [x] Montar el esqueleto de la app en Streamlit _(04/11/2026; `dashboard/app.py` y `dashboard/data.py`, DEC-014)_
+- [x] Vista 1: línea temporal de incidentes detectados _(eventos por minuto y tipo, y tabla de alertas e incidentes)_
+- [x] Vista 2: listado de IPs bloqueadas actualmente (con tiempo restante) _(los bloqueos son simulados hasta la Fase 5)_
+- [x] Vista 3: histórico de playbooks ejecutados
+- [x] Vista 4: métricas básicas (nº de incidentes, tiempo medio de respuesta)
+- [x] Conectar el dashboard a la base de datos real del sistema _(solo lectura)_
+- [x] Añadir caché (`@st.cache_data`) a las consultas pesadas _(5 s)_
+- [x] Revisar que el dashboard se actualiza correctamente _(botón manual y actualización automática opcional cada 10 s; 16 tests)_
+- [ ] Cuidar el diseño visual mínimo (colores, orden, legibilidad) _(funcional, sin pulir)_
+- [ ] Capturas del dashboard con datos reales en el entorno de la alumna, para la memoria
 
 📌 **Notas de esta fase:**
+
+- El dashboard no escribe nunca en la base de datos (conexión `mode=ro`).
+- La respuesta media incluye el tiempo del atacante y el retraso de Filebeat; no mide solo al sistema.
+- Los bloqueos y las notificaciones aparecen como simulados hasta la Fase 5.
 
 ---
 
@@ -231,6 +236,7 @@ _(Actualiza manualmente el estado: ⬜ No iniciada / 🟡 En curso / ✅ Complet
 | 22/10/2026 | Fase 2 | Normalización de eventos `sshd` y guardado en `events` (DEC-010); 40 tests pasando en el contenedor.               |
 | 03/11/2026 | Fase 3 | Primera regla (fuerza bruta SSH, DEC-012): alertas en `alerts`; 58 tests; probada con intentos fallidos reales.    |
 | 03/11/2026 | Fase 4 | Motor de playbooks YAML (DEC-013): 3 playbooks, acciones registradas en `action_log`; 99 tests; probado de extremo a extremo. |
+| 04/11/2026 | Fase 6 | Dashboard de solo lectura (DEC-014): resumen, línea temporal, alertas e incidentes, playbooks y bloqueos; 16 tests. |
 
 ---
 
