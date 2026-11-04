@@ -1,0 +1,68 @@
+"""Tests de la interfaz del dashboard con el simulador de Streamlit (AppTest)."""
+
+from pathlib import Path
+
+import pytest
+import streamlit as st
+from streamlit.testing.v1 import AppTest
+
+APP = str(Path(__file__).resolve().parents[1] / "app.py")
+
+
+@pytest.fixture(autouse=True)
+def clear_cache():
+    st.cache_data.clear()
+    yield
+    st.cache_data.clear()
+
+
+def run_app(monkeypatch, db_path):
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+    return AppTest.from_file(APP, default_timeout=30).run()
+
+
+def metrics(at):
+    return {m.label: m.value for m in at.metric}
+
+
+def test_without_database_shows_a_warning(monkeypatch, tmp_path):
+    at = run_app(monkeypatch, tmp_path / "no_existe.db")
+    assert not at.exception
+    assert any("Todavía no existe la base de datos" in w.value for w in at.warning)
+
+
+def test_empty_database_does_not_fail(monkeypatch, tmp_path):
+    import sqlite3
+
+    path = tmp_path / "vacia.db"
+    sqlite3.connect(path).close()
+    at = run_app(monkeypatch, path)
+    assert not at.exception
+    assert metrics(at)["Eventos"] == "0" and metrics(at)["Respuesta media"] == "—"
+
+
+def test_metrics_and_tabs_with_data(monkeypatch, db_file):
+    at = run_app(monkeypatch, db_file)
+    assert not at.exception
+    values = metrics(at)
+    assert values["Eventos"] == "6" and values["Alertas"] == "1"
+    assert values["Incidentes"] == "1" and values["Acciones ejecutadas"] == "3"
+    assert values["Respuesta media"] == "40 s"
+    assert [t.label for t in at.tabs] == [
+        "Línea temporal", "Alertas e incidentes", "Playbooks ejecutados", "IPs bloqueadas"
+    ]
+    assert any("simulación" in w.value for w in at.warning)  # avisa de que el bloqueo es simulado
+
+
+def test_period_selector_filters_old_events(monkeypatch, db_file):
+    at = run_app(monkeypatch, db_file)
+    at.radio[0].set_value("Última hora").run()
+    assert not at.exception
+    assert metrics(at)["Eventos"] == "5"  # el evento de hace 30 dias queda fuera
+
+
+def test_auto_refresh_option_renders(monkeypatch, db_file):
+    at = run_app(monkeypatch, db_file)
+    at.checkbox[0].check().run()
+    assert not at.exception
+    assert metrics(at)["Alertas"] == "1"
