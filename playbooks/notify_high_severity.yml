@@ -1,0 +1,9 @@
+name: notify_high_severity
+description: Avisa por Telegram de cualquier alerta de severidad alta.
+trigger:
+  rule: "*"
+conditions:
+  min_severity: high
+actions:
+  - type: notify_telegram
+    message: "Alerta {{ alert.rule }} (severidad {{ alert.severity }}): {{ alert.event_count }} eventos desde {{ alert.source_ip }}"
