@@ -20,7 +20,7 @@ services:
         build: ./dashboard
         container_name: mini-soar-dashboard
         ports:
-            - '8501:8501'
+            - '127.0.0.1:8501:8501'
         volumes:
             - ./dashboard:/app
             - ./db:/app/db

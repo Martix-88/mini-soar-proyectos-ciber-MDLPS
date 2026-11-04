@@ -30,9 +30,10 @@
 | 03/11 | `docs/LOGS.md`: logs de entrada de la herramienta | N3 | Redactó el documento con las líneas reales | Aportó las líneas desde `raw_events` y lo incorporó | Contraste con la tabla `events`; recuento sin cambios tras los arranques de `sshd` (5 eventos) |
 | 03/11 | Fase 3: regla de fuerza bruta (`detector.py`, `test_detector.py`, cambios en `main.py`) y documentación | N3 | Diseñó y generó el código y los tests; probó en su entorno (58 tests) y escribió los ficheros en la carpeta del repositorio | Ejecutó los 58 tests en su contenedor, hizo el ataque a mano y aportó las salidas | `58 passed`, alerta real en `alerts` (6 fallos en 24 s) |
 | 03/11 | Fase 4: motor de playbooks (`orchestrator.py`, `test_orchestrator.py`, 3 playbooks YAML, cambios en `main.py`) y documentación | N3 | Diseñó y generó el código y los tests; los probó en su entorno (99 tests) y escribió los ficheros en la carpeta del repositorio | Ejecutó los 99 tests en su contenedor, repitió el ataque a mano y aportó las salidas | `99 passed`, acciones y alerta reales en `action_log` e `incidents` |
+| 04/11 | Fase 6: dashboard (`dashboard/app.py`, `data.py`, 16 tests, ajuste del puerto en `docker-compose.yml`) y documentación | N3 | Diseñó y generó el código y los tests; los probó en su entorno y escribió los ficheros en la carpeta del repositorio | Ejecutó los 16 tests en su contenedor y decidió hacer el commit | `16 passed` en su contenedor; inspección visual solo en el entorno de la IA (pendiente en el de la alumna) |
 | 21–25/10 | Comprobación del estado del repositorio | N1 | Leyó el repositorio y la base de datos **solo en modo lectura**, con autorización | Concedió el acceso | — |
 
-La IA no ha hecho commits: todos los commits los hace la alumna. Sí ha **escrito ficheros directamente en la carpeta del repositorio** de la alumna mediante el acceso concedido (`README.md` y `docs/AI_USAGE.md` el 25/10; los ficheros de la Fase 3 y esta documentación el 03/11); la alumna los ejecuta y los versiona. Antes de la segunda entrega esto no figuraba en el registro.
+La IA no ha hecho commits: todos los commits los hace la alumna. Sí ha **escrito ficheros directamente en la carpeta del repositorio** de la alumna mediante el acceso concedido (`README.md` y `docs/AI_USAGE.md` el 25/10; los ficheros de las Fases 3, 4 y 6 y su documentación el 03 y el 04/11); la alumna los ejecuta y los versiona. Antes de la segunda entrega esto no figuraba en el registro.
 
 ## Errores de la IA detectados y corregidos
 
@@ -50,6 +51,7 @@ La IA no ha hecho commits: todos los commits los hace la alumna. Sí ha **escrit
 | 10 | Instrucciones sin indicar la terminal | Filebeat sin eventos nuevos | Norma: todo en la terminal de WSL |
 | 11 | Propuso que la regla de fuerza bruta contara `ssh_invalid_user` y `ssh_failed_login` juntos, lo que cuenta de más (un usuario inexistente genera ambos) | Revisión de las líneas reales de `sshd` antes de escribir el código | La regla cuenta solo `ssh_failed_login`; test específico y DEC-012 |
 | 12 | Un test sobre YAML inseguro (`!!python/...`) pasaba aunque el código fuera vulnerable: rechazaba el fichero en ambos casos y no comprobaba que no se ejecutara nada | Alteración provocada a propósito (cambiar `safe_load` por `unsafe_load`): los tests seguían pasando | Test reescrito para comprobar el efecto real (que no se crea un fichero); ahora la alteración se detecta |
+| 13 | El primer código del dashboard montaba el texto de las consultas SQL y tenía avisos de `ruff` y `bandit` (B608) | Ejecución de `ruff` y `bandit` en el entorno de la IA antes de entregar | Consultas fijas con límite de filas; avisos resueltos |
 
 ## Límites encontrados
 

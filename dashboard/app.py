@@ -1,26 +1,99 @@
 """
-Mini-SOAR dashboard — esqueleto inicial (Fase 0 / arranque de Fase 6).
+Mini-SOAR dashboard (Fase 6).
 
-Este placeholder solo confirma que la app arranca y que puede
-encontrar la base de datos. El contenido real (línea temporal de
-incidentes, IPs bloqueadas, métricas...) se añade en la Fase 6.
+Muestra el estado del sistema leyendo la base de datos del backend en modo solo lectura:
+resumen, linea temporal de eventos, alertas e incidentes, playbooks ejecutados y bloqueos.
+Las horas se muestran en UTC. Hasta la Fase 5 el bloqueo de IP y Telegram son simulados.
 """
 
 import os
-import sqlite3
+
+import pandas as pd
 import streamlit as st
+
+import data
+
+DATABASE_PATH = os.getenv("DATABASE_PATH", "./db/soar.db")
+WINDOWS = {"Última hora": 1, "Últimas 24 horas": 24, "Últimos 7 días": 168, "Todo el histórico": None}
 
 st.set_page_config(page_title="Mini-SOAR Dashboard", layout="wide")
 
-DATABASE_PATH = os.getenv("DATABASE_PATH", "./db/soar.db")
 
-st.title(" Mini-SOAR — Panel de Control ")
-st.caption("Esqueleto inicial: aquí irán el timeline de incidentes, IPs bloqueadas y métricas (Fase 6).")
+@st.cache_data(ttl=5, show_spinner=False)
+def cached_table(path: str, table: str) -> pd.DataFrame:
+    return data.load_table(path, table)
 
-if os.path.exists(DATABASE_PATH):
-    conn = sqlite3.connect(DATABASE_PATH)
-    tablas = conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
-    st.write("Tablas encontradas en la base de datos:", [t[0] for t in tablas])
-else:
-    st.warning(f"Todavía no existe la base de datos en {DATABASE_PATH}. "
-               f"Arrancará en cuanto el backend reciba su primer evento.")
+
+def show(df: pd.DataFrame, empty_message: str) -> None:
+    if df.empty:
+        st.info(empty_message)
+    else:
+        st.dataframe(df, hide_index=True)
+
+
+def render(path: str, hours: int | None) -> None:
+    events = data.filter_window(cached_table(path, "events"), "timestamp", hours)
+    alerts = data.filter_window(cached_table(path, "alerts"), "created_at", hours)
+    actions = data.filter_window(cached_table(path, "action_log"), "executed_at", hours)
+    incidents = data.filter_window(cached_table(path, "incidents"), "created_at", hours)
+
+    first, second, third, fourth, fifth = st.columns(5)
+    first.metric("Eventos", len(events))
+    second.metric("Alertas", len(alerts))
+    third.metric("Incidentes", len(incidents))
+    fourth.metric("Acciones ejecutadas", len(actions))
+    seconds = data.response_seconds(alerts, actions)
+    fifth.metric("Respuesta media", f"{seconds.mean():.0f} s" if not seconds.empty else "—",
+                 help="Segundos desde el primer fallo de la ráfaga hasta la primera acción. "
+                      "Incluye el tiempo que tarda el atacante y el retraso de Filebeat.")
+
+    tab_timeline, tab_alerts, tab_playbooks, tab_blocks = st.tabs(
+        ["Línea temporal", "Alertas e incidentes", "Playbooks ejecutados", "IPs bloqueadas"]
+    )
+    with tab_timeline:
+        per_minute = data.events_per_minute(events)
+        if per_minute.empty:
+            st.info("No hay eventos en este periodo.")
+        else:
+            st.subheader("Eventos por minuto y tipo")
+            st.bar_chart(per_minute)
+        st.subheader("Últimos eventos")
+        show(events.head(50), "No hay eventos en este periodo.")
+    with tab_alerts:
+        st.subheader("Alertas")
+        show(alerts, "No hay alertas en este periodo.")
+        st.subheader("Incidentes registrados")
+        show(incidents, "No hay incidentes en este periodo.")
+    with tab_playbooks:
+        st.subheader("Acciones de los playbooks")
+        st.caption("Estados: done = hecha · simulated = simulada (Fase 5 pendiente) · "
+                   "skipped = omitida · failed = fallida.")
+        show(actions, "Ningún playbook se ha ejecutado en este periodo.")
+    with tab_blocks:
+        st.subheader("Bloqueos de IP")
+        st.warning("El bloqueo real de IP llega en la Fase 5: de momento los bloqueos son una simulación "
+                   "y no impiden ninguna conexión.")
+        show(data.blocks(actions), "No hay bloqueos en este periodo.")
+
+
+def main() -> None:
+    st.title("Mini-SOAR — Panel de control")
+    st.caption("Estado del sistema a partir de la base de datos del backend (solo lectura). Horas en UTC.")
+
+    with st.sidebar:
+        st.header("Opciones")
+        window = st.radio("Periodo", list(WINDOWS), index=3)
+        auto = st.checkbox("Actualizar cada 10 s", value=False)
+        if st.button("Actualizar ahora"):
+            st.cache_data.clear()
+
+    if not os.path.exists(DATABASE_PATH):
+        st.warning(f"Todavía no existe la base de datos en {DATABASE_PATH}. "
+                   "Se creará en cuanto arranque el backend.")
+        return
+
+    body = st.fragment(run_every="10s")(render) if auto else render
+    body(DATABASE_PATH, WINDOWS[window])
+
+
+main()

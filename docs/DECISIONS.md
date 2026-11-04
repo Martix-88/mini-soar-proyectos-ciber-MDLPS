@@ -179,6 +179,23 @@
 
 ---
 
+## DEC-014 — Dashboard en Streamlit de solo lectura sobre la base de datos del backend
+
+- **Contexto:** la Fase 6 debe mostrar el estado del sistema y el histórico de incidentes. El profesor pidió además poder ver el detalle de los ataques en la propia herramienta para comprobar su funcionamiento.
+- **Decisión:** `dashboard/app.py` (interfaz) y `dashboard/data.py` (acceso a datos) leen directamente el fichero SQLite del backend, sin pasar por la API.
+    - **Solo lectura:** la conexión se abre con `mode=ro`, de modo que SQLite rechaza cualquier escritura; el dashboard no puede alterar eventos, alertas ni acciones. Las consultas son fijas (sin texto construido dinámicamente) y limitadas a las 20 000 filas más recientes de cada tabla.
+    - **Vistas:** resumen con cinco métricas (eventos, alertas, incidentes, acciones y respuesta media) y cuatro pestañas: línea temporal (eventos por minuto y tipo, más los últimos eventos), alertas e incidentes, playbooks ejecutados y bloqueos de IP con el tiempo restante.
+    - **Periodo y actualización:** selector de periodo (última hora, 24 horas, 7 días o todo); caché de 5 s con `st.cache_data`; botón «Actualizar ahora» y actualización automática opcional cada 10 s (desactivada por defecto).
+    - **Honestidad sobre el estado real:** mientras `block_ip` y `notify_telegram` sean simuladas (Fase 5), la pestaña de bloqueos lo avisa y los estados se muestran como «Simulado» u «Omitido (IP protegida)»; no se presenta como bloqueada una IP que no lo está. Si falta la base de datos o una tabla, se muestran tablas vacías y un aviso en lugar de un error.
+    - **Red:** el puerto se publica solo en `127.0.0.1:8501`, porque el dashboard no tiene autenticación.
+- **Alternativas consideradas:** consultar al backend por una API propia (aplazada: añadiría endpoints sin autenticación y no hace falta para una demo local); Grafana o Kibana (descartadas: más piezas que desplegar y justificar para este alcance); escribir en la base de datos desde el dashboard, por ejemplo para marcar alertas como revisadas (descartada: rompería la garantía de solo lectura).
+- **Justificación:** la lectura directa con una conexión que no puede escribir es la forma más simple de que el panel no pueda dañar los datos del sistema, y Streamlit ya estaba elegido (DEC-001). La métrica de respuesta se define de forma explícita: segundos desde el primer fallo de la ráfaga hasta la primera acción, e **incluye** el tiempo que tarda el atacante y el retraso de Filebeat, por lo que no mide solo la velocidad del sistema.
+- **Evidencia:** 16 tests de la interfaz (simulador `AppTest` de Streamlit) y de la capa de datos pasan en el contenedor del dashboard (confirmado por la alumna el 04/11/2026); incluyen una comprobación de que la conexión rechaza escrituras. La inspección visual de las pestañas con datos reales se hizo en el entorno de la IA; falta la captura en el entorno de la alumna.
+- **Limitaciones conocidas:** sin autenticación (mitigado con `127.0.0.1`); no se ha probado con la base de datos creciendo ni con lecturas simultáneas a muchas escrituras; el límite de 20 000 filas oculta el histórico anterior en bases grandes; las horas se muestran en UTC; el tiempo restante de un bloqueo se calcula a partir de la hora de la acción y su duración, no de un bloqueo real, y no hay acción de desbloqueo; no se ha cuidado el diseño visual más allá de lo funcional; los textos que vienen de los logs (por ejemplo, el nombre de usuario) se muestran tal cual en tablas.
+- **Estado:** ✅ Adoptada
+
+---
+
 ## Plantilla para nuevas entradas
 
 ```markdown
