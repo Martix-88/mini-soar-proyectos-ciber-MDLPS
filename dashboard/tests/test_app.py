@@ -38,7 +38,7 @@ def test_empty_database_does_not_fail(monkeypatch, tmp_path):
     sqlite3.connect(path).close()
     at = run_app(monkeypatch, path)
     assert not at.exception
-    assert metrics(at)["Eventos"] == "0" and metrics(at)["Respuesta media"] == "—"
+    assert metrics(at)["Eventos"] == "0" and metrics(at)["Alerta → acción (mediana)"] == "—"
 
 
 def test_metrics_and_tabs_with_data(monkeypatch, db_file):
@@ -47,7 +47,10 @@ def test_metrics_and_tabs_with_data(monkeypatch, db_file):
     values = metrics(at)
     assert values["Eventos"] == "6" and values["Alertas"] == "1"
     assert values["Incidentes"] == "1" and values["Acciones ejecutadas"] == "3"
-    assert values["Respuesta media"] == "40 s"
+    assert values["Alerta → acción (mediana)"] == "10.0 s" and values["Alerta → acción (máx.)"] == "10.0 s"
+    assert values["Fallo → acción (mediana)"] == "40.0 s"
+    assert values["Fallo → acción (media)"] == "40.0 s"
+    assert "Respuesta media" not in values
     assert [t.label for t in at.tabs] == [
         "Línea temporal", "Alertas e incidentes", "Playbooks ejecutados", "IPs bloqueadas"
     ]
