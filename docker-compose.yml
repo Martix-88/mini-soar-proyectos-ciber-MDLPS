@@ -50,6 +50,7 @@ services:
         container_name: mini-soar-forwarder
         environment:
             - OUTPUT_DIR=/data/output
+            - POLL_INTERVAL=0.2
             - INGEST_URL=http://backend:8000/ingest
             - STATE_PATH=/state/forwarder.json
         volumes:

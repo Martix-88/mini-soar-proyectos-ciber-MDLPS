@@ -196,6 +196,17 @@
 
 ---
 
+## DEC-015 — Reducción de la latencia de la ingesta
+
+- **Contexto:** entre la línea de log y la alerta pasaban unos 11 s en la primera alerta real. El profesor señaló la rapidez de respuesta como aspecto a evaluar.
+- **Decisión:** en el input `filestream` de Filebeat se fijan `backoff.init` y `backoff.max` en 1 s (por defecto 2 s y 10 s en la documentación de la versión 8.7) y `close.on_state_change.inactive` en 1 h; el reenviador consulta cada 0,2 s en lugar de 1 s.
+- **Alternativas consideradas:** bajar `prospector.scanner.check_interval` (descartada: la documentación lo desaconseja por debajo de 1 s); bajar el umbral de la regla (descartada: aumenta los falsos positivos).
+- **Evidencia:** latencia entre el 5.º fallo y la creación de la alerta: ANTES = **_ s, DESPUÉS = _** s (N repeticiones, ataque manual desde 127.0.0.1).
+- **Limitaciones conocidas:** la cola interna de Filebeat no se ha tocado y no se verificó su efecto; las mediciones son manuales y pocas; un atacante lento sigue sin disparar la regla.
+- **Estado:** ✅ Adoptada
+
+---
+
 ## Plantilla para nuevas entradas
 
 ```markdown
