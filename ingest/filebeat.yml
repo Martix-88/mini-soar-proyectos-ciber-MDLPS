@@ -3,6 +3,9 @@ filebeat.inputs:
       id: ssh-auth-log
       paths:
           - /var/log/auth.log
+      backoff.init: 1s
+      backoff.max: 1s
+      close.on_state_change.inactive: 1h
 
 output.file:
     path: /usr/share/filebeat/output

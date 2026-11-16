@@ -229,14 +229,15 @@ _(Actualiza manualmente el estado: ⬜ No iniciada / 🟡 En curso / ✅ Complet
 
 > Cada vez que cierres una fase, resume aquí en una línea qué se hizo y cuándo.
 
-| Fecha      | Fase   | Resumen de lo realizado                                                                                            |
-| ---------- | ------ | ------------------------------------------------------------------------------------------------------------------ |
-| 21/09/2026 | Fase 0 | Repositorio en GitHub, estructura de carpetas, README, `docker-compose.yml` con backend y dashboard.               |
-| 19/10/2026 | Fase 1 | Filebeat (Docker) lee `auth.log` real y escribe NDJSON; `/ingest` y reenviador propio (DEC-002 revisada, DEC-009). |
-| 22/10/2026 | Fase 2 | Normalización de eventos `sshd` y guardado en `events` (DEC-010); 40 tests pasando en el contenedor.               |
-| 03/11/2026 | Fase 3 | Primera regla (fuerza bruta SSH, DEC-012): alertas en `alerts`; 58 tests; probada con intentos fallidos reales.    |
+| Fecha      | Fase   | Resumen de lo realizado                                                                                                       |
+| ---------- | ------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| 21/09/2026 | Fase 0 | Repositorio en GitHub, estructura de carpetas, README, `docker-compose.yml` con backend y dashboard.                          |
+| 19/10/2026 | Fase 1 | Filebeat (Docker) lee `auth.log` real y escribe NDJSON; `/ingest` y reenviador propio (DEC-002 revisada, DEC-009).            |
+| 22/10/2026 | Fase 2 | Normalización de eventos `sshd` y guardado en `events` (DEC-010); 40 tests pasando en el contenedor.                          |
+| 03/11/2026 | Fase 3 | Primera regla (fuerza bruta SSH, DEC-012): alertas en `alerts`; 58 tests; probada con intentos fallidos reales.               |
 | 03/11/2026 | Fase 4 | Motor de playbooks YAML (DEC-013): 3 playbooks, acciones registradas en `action_log`; 99 tests; probado de extremo a extremo. |
-| 04/11/2026 | Fase 6 | Dashboard de solo lectura (DEC-014): resumen, línea temporal, alertas e incidentes, playbooks y bloqueos; 16 tests. |
+| 04/11/2026 | Fase 6 | Dashboard de solo lectura (DEC-014): resumen, línea temporal, alertas e incidentes, playbooks y bloqueos; 16 tests.           |
+| 16/11/2026 | Fase 1 | Reducción de la latencia de la ingesta (DEC-015): de **_ s a _** s.                                                           |
 
 ---
 
