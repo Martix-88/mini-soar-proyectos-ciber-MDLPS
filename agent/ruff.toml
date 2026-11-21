@@ -1,0 +1,7 @@
+# El agente debe poder ejecutarse en Ubuntu con Python 3.10 (sin dependencias).
+target-version = "py310"
+
+[lint]
+# EXE002: en /mnt/c (WSL) todos los ficheros aparecen como ejecutables; es un efecto del sistema de ficheros.
+# BLE001: el agente nunca debe morir por un bloqueo que falle; cada excepcion se registra y se informa al backend.
+ignore = ["EXE002", "BLE001"]

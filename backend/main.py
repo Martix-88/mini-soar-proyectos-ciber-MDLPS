@@ -241,6 +241,17 @@ def _check_agent_token(token: str | None) -> None:
         raise HTTPException(status_code=401, detail="token de agente invalido")
 
 
+def _notify_block(info: dict[str, Any], status: str, detail: str | None) -> None:
+    """Avisa por Telegram de un cambio de estado del bloqueo. Nunca lanza excepciones."""
+    token, chat_id = os.getenv("TELEGRAM_BOT_TOKEN", ""), os.getenv("TELEGRAM_CHAT_ID", "")
+    if not token or not chat_id:
+        return
+    try:
+        orchestrator._send_telegram(token, chat_id, blocks.telegram_text(info, status, detail))
+    except Exception:  # el mensaje de _send_telegram nunca incluye el token
+        log.exception("No se pudo avisar por Telegram del bloqueo %s", info.get("id"))
+
+
 @app.get("/agent/blocks")
 def agent_list_blocks(x_agent_token: str | None = Header(default=None)):
     """Bloqueos pendientes y activos, para que el agente los aplique o retire."""
@@ -265,6 +276,8 @@ def agent_update_block(block_id: int, update: BlockUpdate, x_agent_token: str | 
         except ValueError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         conn.commit()
+        info = blocks.get(conn, block_id)
     finally:
         conn.close()
+    _notify_block(info, update.status, update.detail)  # despues de guardar: un fallo aqui no deshace nada
     return {"ok": True}

@@ -93,7 +93,7 @@ def call(method: str, path: str, body: dict | None = None) -> dict:
         headers["X-Agent-Token"] = token
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(BACKEND_URL + path, data=data, headers=headers, method=method)
-    with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as resp:  # noqa: S310 (URL fija, configurada por el operador)
+    with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as resp:
         return json.loads(resp.read())
 
 

@@ -92,3 +92,27 @@ def transition(conn: sqlite3.Connection, block_id: int, new_status: str, detail:
     else:
         conn.execute("UPDATE blocks SET status = 'failed', released_at = ?, detail = ? WHERE id = ?",
                      (moment.isoformat(), detail, block_id))
+
+
+def get(conn: sqlite3.Connection, block_id: int) -> dict[str, Any]:
+    """Un bloqueo por id (LookupError si no existe)."""
+    row = conn.execute(
+        "SELECT id, ip, duration_minutes, status, expires_at, alert_id FROM blocks WHERE id = ?", (block_id,)
+    ).fetchone()
+    if row is None:
+        raise LookupError(f"no existe el bloqueo {block_id}")
+    return dict(zip(("id", "ip", "duration_minutes", "status", "expires_at", "alert_id"), row, strict=True))
+
+
+def telegram_text(block: dict[str, Any], status: str, detail: str | None = None) -> str:
+    """Mensaje de Telegram para un cambio de estado (texto plano). Solo dice lo que ya ha ocurrido."""
+    ip, minutes = block["ip"], block["duration_minutes"]
+    if status == "active":
+        try:
+            until = datetime.fromisoformat(block["expires_at"]).strftime("%H:%M")
+        except (TypeError, ValueError):
+            until = "?"
+        return f"🔒 Bloqueo aplicado\n🌐 {ip}\n⏳ {minutes} min (hasta las {until} UTC)\n🛡️ Soarcito la tiene vigilada."
+    if status == "expired":
+        return f"🔓 Bloqueo retirado\n🌐 {ip}\n✅ Ya puede volver a conectar. Portaos bien, ¿eh?"
+    return f"⚠️ Fallo con el bloqueo de {ip}\n🔧 {(detail or 'sin detalle')[:200]}\n👀 Revisa el agente y el firewall."
