@@ -7,4 +7,4 @@ conditions:
 actions:
   - type: block_ip
     ip: "{{ alert.source_ip }}"
-    duration_minutes: 60
+    duration_minutes: 2

@@ -11,6 +11,12 @@ services:
             - ./db:/app/db
         environment:
             - DATABASE_PATH=/app/db/soar.db
+            # Fase 5: BLOCK_MODE=agent activa el bloqueo real (lo aplica agent/blocker.py en el host).
+            - BLOCK_MODE=${BLOCK_MODE:-simulated}
+            - AGENT_TOKEN=${AGENT_TOKEN:-}
+            - NEVER_BLOCK_IPS=${NEVER_BLOCK_IPS:-}
+            - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}
+            - TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID:-}
         restart: unless-stopped
         networks:
             - soar-net

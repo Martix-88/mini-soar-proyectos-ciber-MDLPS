@@ -28,8 +28,9 @@ Decisiones de seguridad (ver DEC-013):
   - YAML con yaml.safe_load y tamano maximo por fichero.
   - block_ip valida la IP y nunca actua sobre direcciones de loopback, sin especificar,
     multicast o de enlace local, ni sobre las de NEVER_BLOCK_IPS (lista separada por comas).
-  - En esta fase block_ip y notify_telegram estan SIMULADAS (se registran con estado
-    'simulated'); la Fase 5 las sustituira por iptables y Telegram.
+  - block_ip es SIMULADA salvo con BLOCK_MODE=agent: entonces registra el bloqueo (tabla
+    `blocks`) y lo aplica el agente del host con iptables (Fase 5, DEC-016). notify_telegram
+    envia el mensaje de verdad si hay TELEGRAM_BOT_TOKEN y TELEGRAM_CHAT_ID; si no, es simulada.
 """
 
 import ipaddress
@@ -38,12 +39,17 @@ import logging
 import os
 import re
 import sqlite3
+import urllib.error
+import urllib.parse
+import urllib.request
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import yaml
+
+import blocks
 
 log = logging.getLogger("mini-soar")
 
@@ -91,13 +97,38 @@ def _block_ip(conn: sqlite3.Connection, alert: dict[str, Any], playbook: str,
         raise ValueError("duration_minutes debe ser un entero entre 1 y 10080")
     if ip.is_loopback or ip.is_unspecified or ip.is_multicast or ip.is_link_local or str(ip) in _never_block():
         return "skipped", f"IP protegida, no se bloquea: {ip}"
-    return "simulated", f"se bloquearia {ip} durante {minutes} min (el bloqueo real llega en la Fase 5)"
+    if os.getenv("BLOCK_MODE", "simulated") == "agent":
+        # Bloqueo real: se registra y lo aplica el agente del host (ver blocks.py y DEC-016).
+        return blocks.request_block(conn, alert.get("id"), str(ip), minutes)
+    return "simulated", f"se bloquearia {ip} durante {minutes} min (BLOCK_MODE=agent activa el bloqueo real)"
+
+
+TELEGRAM_TIMEOUT = 3  # segundos; la accion corre dentro de /ingest, no puede bloquearlo mucho
+
+
+def _send_telegram(token: str, chat_id: str, text: str) -> None:
+    """Envia un mensaje de texto plano (sin parse_mode: lo que venga del log no se interpreta)."""
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+    data = urllib.parse.urlencode({"chat_id": chat_id, "text": text}).encode()
+    try:
+        with urllib.request.urlopen(url, data=data, timeout=TELEGRAM_TIMEOUT) as resp:  # noqa: S310 (URL fija https)
+            if resp.status != 200:
+                raise RuntimeError(f"Telegram respondio HTTP {resp.status}")
+    except urllib.error.HTTPError as exc:
+        raise RuntimeError(f"Telegram rechazo el mensaje: HTTP {exc.code}") from None  # sin URL: lleva el token
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise RuntimeError(f"no se pudo contactar con Telegram: {type(exc).__name__}") from None
 
 
 def _notify_telegram(conn: sqlite3.Connection, alert: dict[str, Any], playbook: str,
                      params: dict[str, Any]) -> tuple[str, str]:
     message = str(params["message"])[:500]
-    return "simulated", f"se enviaria a Telegram: {message} (el envio real llega en la Fase 5)"
+    token = os.getenv("TELEGRAM_BOT_TOKEN", "")
+    chat_id = os.getenv("TELEGRAM_CHAT_ID", "")
+    if not token or not chat_id:
+        return "simulated", f"se enviaria a Telegram: {message} (sin TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID)"
+    _send_telegram(token, chat_id, message)
+    return "done", f"enviado a Telegram: {message}"
 
 
 ACTIONS: dict[str, Callable[..., tuple[str, str]]] = {

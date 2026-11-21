@@ -10,10 +10,11 @@ Flujo actual (Fases 1-2):
     -> si se crea una alerta, el motor de orquestacion (orchestrator.py, Fase 4) ejecuta sus playbooks
 
 Pendiente en fases posteriores:
-  - Fase 5: acciones de respuesta reales (iptables, Telegram)
+  - Fase 5: Telegram real (el bloqueo real de IP ya existe: ver blocks.py y /agent/blocks)
 """
 
 import hashlib
+import hmac
 import json
 import logging
 import os
@@ -22,8 +23,10 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Header, HTTPException
+from pydantic import BaseModel
 
+import blocks
 import detector
 import orchestrator
 from normalizer import normalize
@@ -143,6 +146,7 @@ def init_db() -> None:
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_events_raw_event_id ON events(raw_event_id)")
         detector.init_schema(conn)  # tabla alerts (Fase 3)
         orchestrator.init_schema(conn)  # tablas incidents y action_log (Fase 4)
+        blocks.init_schema(conn)  # tabla blocks (Fase 5)
         conn.commit()
         pending = backfill(conn)
         if pending:
@@ -219,3 +223,48 @@ def ingest(event: dict[str, Any]):
     finally:
         conn.close()
     return {"received": True, "stored": stored, "normalized": normalized}
+
+
+# ----------------------------------------------------------------------------
+# API del agente de bloqueo (Fase 5). El agente corre en el host, aplica iptables y
+# avisa del resultado. Si AGENT_TOKEN esta definido, exige la cabecera X-Agent-Token.
+# ----------------------------------------------------------------------------
+
+class BlockUpdate(BaseModel):
+    status: str
+    detail: str | None = None
+
+
+def _check_agent_token(token: str | None) -> None:
+    expected = os.getenv("AGENT_TOKEN", "")
+    if expected and not hmac.compare_digest(expected, token or ""):
+        raise HTTPException(status_code=401, detail="token de agente invalido")
+
+
+@app.get("/agent/blocks")
+def agent_list_blocks(x_agent_token: str | None = Header(default=None)):
+    """Bloqueos pendientes y activos, para que el agente los aplique o retire."""
+    _check_agent_token(x_agent_token)
+    conn = get_connection()
+    try:
+        return {"blocks": blocks.list_open(conn)}
+    finally:
+        conn.close()
+
+
+@app.post("/agent/blocks/{block_id}")
+def agent_update_block(block_id: int, update: BlockUpdate, x_agent_token: str | None = Header(default=None)):
+    """El agente comunica el resultado: active, expired o failed."""
+    _check_agent_token(x_agent_token)
+    conn = get_connection()
+    try:
+        try:
+            blocks.transition(conn, block_id, update.status, update.detail)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        conn.commit()
+    finally:
+        conn.close()
+    return {"ok": True}
