@@ -6,4 +6,11 @@ conditions:
   min_severity: high
 actions:
   - type: notify_telegram
-    message: "Alerta {{ alert.rule }} (severidad {{ alert.severity }}): {{ alert.event_count }} eventos desde {{ alert.source_ip }}"
+    message: |
+      🚨 ¡Soarcito al habla! Alerta de seguridad
+      🕵️ Regla: {{ alert.rule }}
+      🔥 Severidad: {{ alert.severity }}
+      🌐 Origen: {{ alert.source_ip }}
+      🔢 Eventos: {{ alert.event_count }}
+      ⏱️ Primer fallo (UTC): {{ alert.first_event_at }}
+      🛡️ Ya me estoy ocupando. El estado del bloqueo está en el panel.

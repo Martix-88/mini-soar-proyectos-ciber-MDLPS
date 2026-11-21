@@ -1,3 +1,4 @@
+# ruff: noqa: F811  (los fixtures client/db_path/pb_dir se importan de test_orchestrator)
 """Tests de la notificacion real a Telegram (Fase 5). Nunca se contacta con la red real."""
 
 import io
@@ -5,9 +6,9 @@ import urllib.error
 import urllib.parse
 
 import pytest
+from test_orchestrator import NOTIFY, attack, client, db_path, pb_dir, query, write  # noqa: F401
 
 import orchestrator
-from test_orchestrator import NOTIFY, attack, client, db_path, pb_dir, query, write  # noqa: F401
 
 TOKEN = "123456:SECRETO-DE-PRUEBA"
 
