@@ -79,17 +79,77 @@ def events_per_minute(events: pd.DataFrame) -> pd.DataFrame:
     return table.pivot_table(index="minute", columns="event_type", values="id", aggfunc="count", fill_value=0)
 
 
+def events_per_minute_long(events: pd.DataFrame) -> pd.DataFrame:
+    """Los mismos recuentos en formato largo (minute, tipo, eventos), listo para un grafico con eje en UTC."""
+    per_minute = events_per_minute(events)
+    if per_minute.empty:
+        return pd.DataFrame(columns=["minute", "tipo", "eventos"])
+    return per_minute.reset_index().melt(id_vars="minute", var_name="tipo", value_name="eventos")
+
+
+def _first_action(actions: pd.DataFrame) -> pd.Series:
+    """Hora de la primera accion de cada alerta (indice = id de la alerta)."""
+    if actions.empty:
+        return pd.Series(dtype="datetime64[ns, UTC]")
+    return to_datetime(actions["executed_at"]).groupby(actions["alert_id"]).min()
+
+
+def _seconds_between(start: pd.Series, end: pd.Series) -> pd.Series:
+    joined = pd.concat([start.rename("start"), end.rename("end")], axis=1).dropna()
+    return (joined["end"] - joined["start"]).dt.total_seconds().clip(lower=0)
+
+
 def response_seconds(alerts: pd.DataFrame, actions: pd.DataFrame) -> pd.Series:
     """
     Por alerta: segundos desde el primer fallo de la rafaga hasta la primera accion ejecutada.
-    Incluye lo que tarda el atacante y el retraso de Filebeat, no solo el del sistema.
+    Incluye lo que tarda el atacante y el retraso de Filebeat, y se alarga si el backend esta parado.
     """
-    if alerts.empty or actions.empty:
+    if alerts.empty:
         return pd.Series(dtype=float)
-    first_action = to_datetime(actions["executed_at"]).groupby(actions["alert_id"]).min()
-    start = to_datetime(alerts.set_index("id")["first_event_at"])
-    joined = pd.concat([start.rename("start"), first_action.rename("action")], axis=1).dropna()
-    return (joined["action"] - joined["start"]).dt.total_seconds().clip(lower=0)
+    return _seconds_between(to_datetime(alerts.set_index("id")["first_event_at"]), _first_action(actions))
+
+
+def system_seconds(alerts: pd.DataFrame, actions: pd.DataFrame) -> pd.Series:
+    """Por alerta: segundos desde que se crea la alerta hasta su primera accion (solo el orquestador)."""
+    if alerts.empty:
+        return pd.Series(dtype=float)
+    return _seconds_between(to_datetime(alerts.set_index("id")["created_at"]), _first_action(actions))
+
+
+RESPONSE_COLUMNS = ["Alerta", "Primer fallo (UTC)", "Alerta creada (UTC)", "Primera acción (UTC)",
+                    "Primer fallo → acción (s)", "Alerta → acción (s)"]
+
+
+def response_table(alerts: pd.DataFrame, actions: pd.DataFrame) -> pd.DataFrame:
+    """Una fila por alerta con sus horas y los dos tiempos de respuesta, la mas reciente primero."""
+    if alerts.empty:
+        return pd.DataFrame(columns=RESPONSE_COLUMNS)
+    base = alerts.set_index("id").sort_index(ascending=False)
+    first_action = _first_action(actions).reindex(base.index)
+
+    def stamp(series: pd.Series) -> pd.Series:
+        return to_datetime(series).dt.strftime("%Y-%m-%d %H:%M:%S")
+
+    table = pd.DataFrame({
+        "Alerta": base.index,
+        "Primer fallo (UTC)": stamp(base["first_event_at"]).to_numpy(),
+        "Alerta creada (UTC)": stamp(base["created_at"]).to_numpy(),
+        "Primera acción (UTC)": stamp(first_action).to_numpy(),
+        "Primer fallo → acción (s)": response_seconds(alerts, actions).reindex(base.index).round(3).to_numpy(),
+        "Alerta → acción (s)": system_seconds(alerts, actions).reindex(base.index).round(3).to_numpy(),
+    })
+    return table
+
+
+def format_seconds(value: float | None) -> str:
+    """Segundos legibles: milisegundos si es menos de 1 s; guion si no hay dato."""
+    if value is None or pd.isna(value):
+        return "—"
+    if value < 1:
+        return f"{value * 1000:.0f} ms"
+    if value < 100:
+        return f"{value:.1f} s"
+    return f"{value:.0f} s"
 
 
 def blocks(actions: pd.DataFrame, now: datetime | None = None) -> pd.DataFrame:

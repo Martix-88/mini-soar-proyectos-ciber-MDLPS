@@ -237,6 +237,7 @@ _(Actualiza manualmente el estado: ⬜ No iniciada / 🟡 En curso / ✅ Complet
 | 03/11/2026 | Fase 3 | Primera regla (fuerza bruta SSH, DEC-012): alertas en `alerts`; 58 tests; probada con intentos fallidos reales.               |
 | 03/11/2026 | Fase 4 | Motor de playbooks YAML (DEC-013): 3 playbooks, acciones registradas en `action_log`; 99 tests; probado de extremo a extremo. |
 | 04/11/2026 | Fase 6 | Dashboard de solo lectura (DEC-014): resumen, línea temporal, alertas e incidentes, playbooks y bloqueos; 16 tests.           |
+| 16/11/2026 | Fase 6 | Bloque de tiempo de respuesta (mediana y tabla por alerta) y gráfico en UTC (DEC-014); 24 tests. |
 | 16/11/2026 | Fase 1 | Reducción de la latencia de la ingesta (DEC-015): de **_ s a _** s.                                                           |
 
 ---

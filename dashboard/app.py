@@ -11,6 +11,7 @@ import os
 import pandas as pd
 import streamlit as st
 
+import charts
 import data
 
 DATABASE_PATH = os.getenv("DATABASE_PATH", "./db/soar.db")
@@ -31,32 +32,51 @@ def show(df: pd.DataFrame, empty_message: str) -> None:
         st.dataframe(df, hide_index=True)
 
 
+def response_block(alerts: pd.DataFrame, actions: pd.DataFrame) -> None:
+    """Tiempos de respuesta: lo que tarda el sistema, el recorrido completo y el detalle por alerta."""
+    system = data.system_seconds(alerts, actions)
+    total = data.response_seconds(alerts, actions)
+    with st.container(border=True):
+        st.subheader("Tiempo de respuesta")
+        a, b, c, d = st.columns(4)
+        a.metric("Alerta → acción (mediana)", data.format_seconds(system.median()),
+                 help="Segundos desde que se crea la alerta hasta su primera acción. Mide solo el tiempo del "
+                      "orquestador; no incluye al atacante ni a Filebeat.")
+        b.metric("Alerta → acción (máx.)", data.format_seconds(system.max()),
+                 help="El peor caso del periodo para el mismo tiempo.")
+        c.metric("Fallo → acción (mediana)", data.format_seconds(total.median()),
+                 help="Segundos desde el primer fallo de la ráfaga hasta la primera acción. Incluye lo que tarda "
+                      "el atacante y el retraso de Filebeat, y se alarga si el backend está parado.")
+        d.metric("Fallo → acción (media)", data.format_seconds(total.mean()),
+                 help="Media del mismo tiempo. Un solo valor extremo (por ejemplo, una avería) la distorsiona; "
+                      "compárala con la mediana.")
+        with st.expander("Ver por alerta"):
+            show(data.response_table(alerts, actions), "No hay alertas en este periodo.")
+
+
 def render(path: str, hours: int | None) -> None:
     events = data.filter_window(cached_table(path, "events"), "timestamp", hours)
     alerts = data.filter_window(cached_table(path, "alerts"), "created_at", hours)
     actions = data.filter_window(cached_table(path, "action_log"), "executed_at", hours)
     incidents = data.filter_window(cached_table(path, "incidents"), "created_at", hours)
 
-    first, second, third, fourth, fifth = st.columns(5)
+    first, second, third, fourth = st.columns(4)
     first.metric("Eventos", len(events))
     second.metric("Alertas", len(alerts))
     third.metric("Incidentes", len(incidents))
     fourth.metric("Acciones ejecutadas", len(actions))
-    seconds = data.response_seconds(alerts, actions)
-    fifth.metric("Respuesta media", f"{seconds.mean():.0f} s" if not seconds.empty else "—",
-                 help="Segundos desde el primer fallo de la ráfaga hasta la primera acción. "
-                      "Incluye el tiempo que tarda el atacante y el retraso de Filebeat.")
+    response_block(alerts, actions)
 
     tab_timeline, tab_alerts, tab_playbooks, tab_blocks = st.tabs(
         ["Línea temporal", "Alertas e incidentes", "Playbooks ejecutados", "IPs bloqueadas"]
     )
     with tab_timeline:
-        per_minute = data.events_per_minute(events)
+        per_minute = data.events_per_minute_long(events)
         if per_minute.empty:
             st.info("No hay eventos en este periodo.")
         else:
             st.subheader("Eventos por minuto y tipo")
-            st.bar_chart(per_minute)
+            st.altair_chart(charts.timeline_chart(per_minute))
         st.subheader("Últimos eventos")
         show(events.head(50), "No hay eventos en este periodo.")
     with tab_alerts:

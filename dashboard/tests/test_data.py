@@ -58,6 +58,48 @@ def test_response_time_is_first_failure_to_first_action(db_file):
     assert data.response_seconds(alerts.iloc[0:0], actions).empty
 
 
+def test_system_time_is_alert_creation_to_first_action(db_file):
+    alerts = data.load_table(str(db_file), "alerts")
+    actions = data.load_table(str(db_file), "action_log")
+    assert list(data.system_seconds(alerts, actions)) == [10.0]  # la alerta se creo a los 30 s y la accion fue a los 40 s
+    assert data.system_seconds(alerts, actions.iloc[0:0]).empty
+
+
+def test_response_table_has_one_row_per_alert(db_file):
+    alerts = data.load_table(str(db_file), "alerts")
+    actions = data.load_table(str(db_file), "action_log")
+    table = data.response_table(alerts, actions)
+    assert list(table.columns) == data.RESPONSE_COLUMNS and len(table) == 1
+    row = table.iloc[0]
+    assert row["Alerta"] == 1 and row["Primer fallo → acción (s)"] == 40.0 and row["Alerta → acción (s)"] == 10.0
+    assert data.response_table(alerts.iloc[0:0], actions).empty
+
+
+def test_response_table_keeps_alerts_without_actions(db_file):
+    alerts = data.load_table(str(db_file), "alerts")
+    table = data.response_table(alerts, data.load_table(str(db_file), "action_log").iloc[0:0])
+    assert len(table) == 1 and pd.isna(table.iloc[0]["Alerta → acción (s)"])
+
+
+def test_one_outlier_moves_the_mean_but_not_the_median():
+    seconds = pd.Series([18.0, 20.0, 22.0, 508.0])
+    assert seconds.mean() > 100 and seconds.median() == 21.0
+
+
+def test_format_seconds():
+    assert data.format_seconds(float("nan")) == "—" and data.format_seconds(None) == "—"
+    assert data.format_seconds(0.07) == "70 ms"
+    assert data.format_seconds(10.0) == "10.0 s"
+    assert data.format_seconds(508.0) == "508 s"
+
+
+def test_events_per_minute_long_has_one_row_per_minute_and_type(db_file):
+    long = data.events_per_minute_long(data.load_table(str(db_file), "events"))
+    assert list(long.columns) == ["minute", "tipo", "eventos"]
+    assert int(long["eventos"].sum()) == 6
+    assert data.events_per_minute_long(pd.DataFrame(columns=data.COLUMNS["events"])).empty
+
+
 def test_blocks_are_marked_as_simulated_with_remaining_time(db_file, now):
     result = data.blocks(data.load_table(str(db_file), "action_log"), now)
     assert len(result) == 1  # solo la accion block_ip
