@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """
 Agente de bloqueo de Mini-SOAR (Fase 5). Corre en el HOST (Ubuntu/WSL), no en Docker.
 
