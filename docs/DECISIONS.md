@@ -259,6 +259,22 @@
 
 ---
 
+## DEC-019 — Regla de correlación: acceso SSH correcto tras varios fallos (`ssh_login_after_failures`)
+
+- **Contexto:** las reglas anteriores miran un solo tipo de evento (fallos por umbral, DEC-012; sudo y su por evento, DEC-018). Faltaba una regla que **correlacione** eventos de tipos distintos, que es lo que distingue un ataque que ha tenido éxito de uno que no.
+- **Decisión:** al guardar un evento `ssh_login_success`, el detector cuenta los `ssh_failed_login` de **la misma IP** en los `LOGIN_AFTER_FAILURES_WINDOW_SECONDS` anteriores (300 por defecto), incluido el límite. Si hay al menos `LOGIN_AFTER_FAILURES_THRESHOLD` (3 por defecto), crea la alerta `ssh_login_after_failures` con severidad **critical**.
+    - **Una alerta por IP y ventana:** un segundo login correcto dentro de la ventana de la alerta anterior no genera otra.
+    - **Alerta:** `event_count` son los fallos previos, `usernames` la cuenta con la que se entró y `first_event_at` el primer fallo de la ventana.
+    - **Umbral 3 y no 5:** `sshd` permite 3 intentos de contraseña por conexión, así que 3 fallos son un caso real sin llegar al umbral de la regla de fuerza bruta (5); eso permite probar la regla sin que el bloqueo de IP impida después el acceso. Es un valor **sin calibrar**.
+    - **Respuesta:** playbook `notify_login_after_failures` (solo Telegram) y `record_incident`. **No bloquea**: la sesión ya está abierta y bloquear la IP no la cerraría. Al ser critical también dispara `notify_high_severity` (dos mensajes por alerta); se cambió su última frase para que no hable de un bloqueo que aquí no existe.
+- **Alternativas consideradas:** exigir 5 fallos como la regla SSH (descartada: se solapa con el bloqueo y complica la demostración); bloquear la IP tras el acceso (descartada, ver arriba); cerrar la sesión abierta (fuera del alcance: la lista de acciones es cerrada, DEC-013).
+- **Justificación:** prueba que el motor permite reglas de correlación sin cambiar el orquestador, y señala el evento más grave del ciclo de un ataque por fuerza bruta.
+- **Evidencia (22/11/2026):** con `10.99.0.2` contra el `sshd` de la propia alumna, 3 contraseñas incorrectas y después la correcta: alerta 18, `critical`, 3 fallos previos, usuario `marta`, y aviso de Telegram recibido. La línea real del login es `sshd[1848]: Accepted password for marta from 10.99.0.2 port 34395 ssh2`, que el normalizador ya reconocía (hasta entonces solo se había probado con eventos sintéticos). Tests: 13 en `test_login_after_failures.py` (la alumna los ejecutó en su contenedor: `13 passed`); tres pruebas de mutación (quitar el aviso anti-duplicados, `<` por `<=` en el umbral, quitar el límite de la ventana) hacen fallar al menos un test cada una.
+- **Limitaciones conocidas:** cualquier login correcto precedido de 3 fallos alerta, también el de un usuario legítimo que se equivoca tres veces (falsos positivos); cuenta fallos de cualquier método y de cualquier usuario de esa IP; no detecta ataques lentos (fuera de la ventana de 300 s) ni los repartidos entre varias IP; no actúa sobre la sesión abierta; la alerta no dice cuántos usuarios distintos se probaron; las líneas se pueden falsificar escribiendo en el log; el orden de las líneas depende de la hora del log, no de la de llegada.
+- **Estado:** ✅ Adoptada
+
+---
+
 ## Plantilla para nuevas entradas
 
 ```markdown

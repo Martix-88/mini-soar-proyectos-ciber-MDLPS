@@ -124,11 +124,11 @@ Esquema interno de eventos y adaptador propio que extrae hora, IP, usuario y tip
 
 ### Fase 3 — Motor de detección
 
-Regla de fuerza bruta SSH (5 fallos de la misma IP en 60 s, DEC-012) que genera alertas en la tabla `alerts`. Desde el 22/11/2026 hay además dos reglas por evento, sin ventana de tiempo, para `sudo` y `su` fallidos (DEC-018). Faltan calibrar los valores y probar con un ataque automatizado. Los logs que usa la herramienta se describen en [`docs/LOGS.md`](docs/LOGS.md).
+Regla de fuerza bruta SSH (5 fallos de la misma IP en 60 s, DEC-012) que genera alertas en la tabla `alerts`. Desde el 22/11/2026 hay además una regla de correlación (acceso SSH correcto tras 3 fallos desde la misma IP, severidad crítica, DEC-019) y dos reglas por evento, sin ventana de tiempo, para `sudo` y `su` fallidos (DEC-018). Faltan calibrar los valores y probar con un ataque automatizado. Los logs que usa la herramienta se describen en [`docs/LOGS.md`](docs/LOGS.md).
 
 ### Fase 4 — Motor de orquestación (playbooks)
 
-Playbooks declarativos en YAML (carpeta `playbooks/`) que conectan alertas con acciones de una lista cerrada (DEC-013). Hay cinco playbooks: bloqueo SSH, aviso de severidad alta, registro de incidente y dos avisos por Telegram para `sudo` y `su` fallidos (estos dos no bloquean nada). `block_ip` y `notify_telegram` son simuladas por defecto y reales desde la Fase 5; `record_incident` siempre es real.
+Playbooks declarativos en YAML (carpeta `playbooks/`) que conectan alertas con acciones de una lista cerrada (DEC-013). Hay seis playbooks: bloqueo SSH, aviso de severidad alta, registro de incidente y tres avisos por Telegram (`sudo` fallido, `su` fallido y acceso correcto tras fallos); estos tres no bloquean nada. `block_ip` y `notify_telegram` son simuladas por defecto y reales desde la Fase 5; `record_incident` siempre es real.
 
 ### Fase 5 — Capa de respuesta
 
