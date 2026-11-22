@@ -21,8 +21,8 @@ Decisión tomada: la IA se usa **únicamente como apoyo al desarrollo**, con sup
 | Fase 2 — Normalización                                                | 🟡 En curso    | ~80%         |
 | Fase 3 — Motor de detección                                           | 🟡 En curso    | ~50%         |
 | Fase 4 — Motor de orquestación (playbooks)                            | 🟡 En curso    | ~80%         |
-| Fase 5 — Capa de respuesta                                            | ⬜ No iniciada | 0%           |
-| Fase 6 — Dashboard                                                    | 🟡 En curso    | ~75%         |
+| Fase 5 — Capa de respuesta                                            | 🟡 Casi lista  | ~90%         |
+| Fase 6 — Dashboard                                                    | 🟡 Casi lista  | ~90%         |
 | Fase 7 — Entorno de pruebas y demo                                    | ⬜ No iniciada | 0%           |
 | Fase 8 — Documentación y memoria                                      | ⬜ No iniciada | 0%           |
 | Fase 9 — Extensiones para TFG (línea futura, fuera de alcance actual) | ⏸️ Aparcada    | —            |
@@ -127,8 +127,8 @@ _(Actualiza manualmente el estado: ⬜ No iniciada / 🟡 En curso / ✅ Complet
 
 📌 **Notas de esta fase:**
 
-- `block_ip` y `notify_telegram` están simuladas (se registran con estado `simulated`); las versiones reales son la Fase 5.
-- `block_ip` no actúa sobre loopback, así que una demostración de bloqueo simulado necesita un ataque desde otra IP.
+- `block_ip` y `notify_telegram` son simuladas por defecto (estado `simulated`) y reales desde la Fase 5 (ver DEC-016 y DEC-017).
+- `block_ip` no actúa sobre loopback, así que una demostración de bloqueo necesita un ataque desde otra IP (en las pruebas, direcciones `10.99.0.x` añadidas a `lo`).
 
 ---
 
@@ -136,15 +136,22 @@ _(Actualiza manualmente el estado: ⬜ No iniciada / 🟡 En curso / ✅ Complet
 
 **Objetivo:** ejecutar acciones reales sobre el sistema o notificar a un humano.
 
-- [ ] Implementar el bloqueo de IP vía `iptables` (o `fail2ban`)
-- [ ] Probar que el bloqueo funciona realmente (la IP atacante deja de poder conectar)
-- [ ] Implementar el desbloqueo automático tras el tiempo definido (ej. 1 hora)
-- [ ] Crear un bot de Telegram para las notificaciones
-- [ ] Probar que la notificación llega correctamente al canal elegido
-- [ ] Implementar el registro de incidentes en base de datos (histórico completo)
-- [ ] Documentar cada acción de respuesta implementada
+- [x] Implementar el bloqueo de IP vía `iptables` _(21/11/2026; agente en el host con cadena propia `MINISOAR`, DEC-016; `fail2ban` no usado)_
+- [x] Probar que el bloqueo funciona realmente (la IP atacante deja de poder conectar) _(21/11/2026; con direcciones locales `10.99.0.x`: la conexión da `Connection timed out`; **falta probarlo con un atacante externo real**)_
+- [x] Implementar el desbloqueo automático tras el tiempo definido _(21/11/2026; el agente retira la regla al caducar, incluso con el backend caído; en la demo, 2 min)_
+- [x] Crear un bot de Telegram para las notificaciones _(21/11/2026; `@soarcito_bot`)_
+- [x] Probar que la notificación llega correctamente al canal elegido _(21/11/2026; alerta, bloqueo aplicado y bloqueo retirado)_
+- [x] Implementar el registro de incidentes en base de datos (histórico completo) _(`record_incident`, Fase 4; los bloqueos, en la tabla `blocks`)_
+- [x] Documentar cada acción de respuesta implementada _(DEC-016 y DEC-017)_
+- [ ] Probar el bloqueo contra un atacante en otra máquina (la IP de origen que ve `sshd` en WSL no está verificada)
+- [ ] Automatizar el arranque del agente (hoy se lanza a mano con `sudo`)
 
 📌 **Notas de esta fase:**
+
+- El backend no ejecuta `iptables`: una prueba del 21/11 demostró que un contenedor no ve el firewall de Ubuntu (DEC-016). Lo aplica `agent/blocker.py`, que se lanza a mano con `sudo` en la terminal de WSL.
+- `BLOCK_MODE=agent` activa el bloqueo real; sin esa variable `block_ip` sigue simulada. Las IP de WSL y su puerta de enlace van en `NEVER_BLOCK_IPS` para no bloquearse a sí mismo.
+- Cuidado con Compose: las variables exportadas en la terminal tienen prioridad sobre `.env` (provocó que Telegram siguiera simulado). Usar otra terminal para el agente.
+- El playbook de bloqueo está versionado con 2 minutos (demo); el valor previsto en uso normal es 60.
 
 ---
 
@@ -154,7 +161,7 @@ _(Actualiza manualmente el estado: ⬜ No iniciada / 🟡 En curso / ✅ Complet
 
 - [x] Montar el esqueleto de la app en Streamlit _(04/11/2026; `dashboard/app.py` y `dashboard/data.py`, DEC-014)_
 - [x] Vista 1: línea temporal de incidentes detectados _(eventos por minuto y tipo, y tabla de alertas e incidentes)_
-- [x] Vista 2: listado de IPs bloqueadas actualmente (con tiempo restante) _(los bloqueos son simulados hasta la Fase 5)_
+- [x] Vista 2: listado de IPs bloqueadas actualmente (con tiempo restante) _(21/11/2026; bloqueos reales de la Fase 5 junto a los simulados u omitidos)_
 - [x] Vista 3: histórico de playbooks ejecutados
 - [x] Vista 4: métricas básicas (nº de incidentes, tiempo medio de respuesta)
 - [x] Conectar el dashboard a la base de datos real del sistema _(solo lectura)_
@@ -167,7 +174,7 @@ _(Actualiza manualmente el estado: ⬜ No iniciada / 🟡 En curso / ✅ Complet
 
 - El dashboard no escribe nunca en la base de datos (conexión `mode=ro`).
 - La respuesta media incluye el tiempo del atacante y el retraso de Filebeat; no mide solo al sistema.
-- Los bloqueos y las notificaciones aparecen como simulados hasta la Fase 5.
+- La pestaña de bloqueos une la tabla `blocks` (reales) con las acciones simuladas, omitidas o fallidas; la prueba visual con datos reales falta en las capturas de la memoria.
 
 ---
 
@@ -183,6 +190,8 @@ _(Actualiza manualmente el estado: ⬜ No iniciada / 🟡 En curso / ✅ Complet
 - [ ] Preparar un guion breve de la demo para la presentación
 
 📌 **Notas de esta fase:**
+
+- 21/11/2026: primer ensayo parcial de extremo a extremo (ataque manual con direcciones locales → alerta → bloqueo real → Telegram → retirada). Faltan el ensayo en frío, el atacante en otra máquina, las capturas y el vídeo de respaldo.
 
 ---
 
@@ -238,6 +247,8 @@ _(Actualiza manualmente el estado: ⬜ No iniciada / 🟡 En curso / ✅ Complet
 | 03/11/2026 | Fase 4 | Motor de playbooks YAML (DEC-013): 3 playbooks, acciones registradas en `action_log`; 99 tests; probado de extremo a extremo. |
 | 04/11/2026 | Fase 6 | Dashboard de solo lectura (DEC-014): resumen, línea temporal, alertas e incidentes, playbooks y bloqueos; 16 tests.           |
 | 16/11/2026 | Fase 6 | Bloque de tiempo de respuesta (mediana y tabla por alerta) y gráfico en UTC (DEC-014); 24 tests. |
+| 21/11/2026 | Fase 5 | Bloqueo real de IP con un agente en el host y desbloqueo automático (DEC-016); notificaciones reales por Telegram (DEC-017). Probado con direcciones locales. |
+| 21/11/2026 | Fase 6 | Pestaña de bloqueos reales en el dashboard (tabla `blocks`). |
 | 16/11/2026 | Fase 1 | Reducción de la latencia de la ingesta (DEC-015): de **_ s a _** s.                                                           |
 
 ---
