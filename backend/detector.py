@@ -24,6 +24,11 @@ Reglas por evento (DEC-018): `sudo_repeated_failures` (sudo avisa de N contrasen
 incorrectas) y `su_failed` (un `su` fallido). No hay ventana ni umbral propios: una linea
 del log basta para crear la alerta, y cada evento guardado crea la suya. Son eventos
 locales, sin IP: la alerta usa source_ip = "local" y el usuario va en `usernames`.
+
+Regla de correlacion `ssh_login_after_failures` (DEC-019): un login correcto (ssh_login_success)
+desde una IP que acumulaba al menos LOGIN_AFTER_FAILURES_THRESHOLD fallos (ssh_failed_login)
+en los LOGIN_AFTER_FAILURES_WINDOW_SECONDS anteriores. Severidad critical. Una alerta por IP y
+ventana. La alerta no bloquea: la sesion ya esta abierta.
 """
 
 import json
@@ -46,6 +51,10 @@ EVENT_RULES = {
 }
 LOCAL_SOURCE = "local"
 
+LOGIN_RULE_ID = "ssh_login_after_failures"
+LOGIN_ALERT_SEVERITY = "critical"
+LOGIN_SUCCESS_EVENT_TYPE = "ssh_login_success"
+
 
 def _int_env(name: str, default: int) -> int:
     """Lee un entero positivo de una variable de entorno; si no es valido, usa el valor por defecto."""
@@ -62,6 +71,14 @@ def threshold() -> int:
 
 def window_seconds() -> int:
     return _int_env("BRUTE_FORCE_WINDOW_SECONDS", 60)
+
+
+def login_failures_threshold() -> int:
+    return _int_env("LOGIN_AFTER_FAILURES_THRESHOLD", 3)
+
+
+def login_window_seconds() -> int:
+    return _int_env("LOGIN_AFTER_FAILURES_WINDOW_SECONDS", 300)
 
 
 def init_schema(conn: sqlite3.Connection) -> None:
@@ -97,6 +114,8 @@ def evaluate(conn: sqlite3.Connection, norm: dict[str, Any]) -> int | None:
     """
     if norm["event_type"] in EVENT_RULES:
         return _alert_on_event(conn, norm)
+    if norm["event_type"] == LOGIN_SUCCESS_EVENT_TYPE:
+        return _alert_on_login_after_failures(conn, norm)
     if norm["event_type"] != COUNTED_EVENT_TYPE:
         return None
 
@@ -138,6 +157,42 @@ def evaluate(conn: sqlite3.Connection, norm: dict[str, Any]) -> int | None:
         ),
     )
     log.warning("ALERTA %s: %d fallos desde %s en %d s", RULE_ID, len(in_window), ip, window_seconds())
+    return cur.lastrowid
+
+
+def _alert_on_login_after_failures(conn: sqlite3.Connection, norm: dict[str, Any]) -> int | None:
+    """Correlacion: login correcto precedido de fallos recientes desde la misma IP."""
+    ip = norm["source_ip"]
+    now = _parse(norm["timestamp"])
+    start = now - timedelta(seconds=login_window_seconds())
+
+    # Ya avisado para esta IP dentro de la ventana: no se repite.
+    last = conn.execute(
+        "SELECT last_event_at FROM alerts WHERE rule = ? AND source_ip = ? ORDER BY id DESC LIMIT 1",
+        (LOGIN_RULE_ID, ip),
+    ).fetchone()
+    if last is not None and _parse(last[0]) >= start:
+        return None
+
+    rows = conn.execute(
+        "SELECT timestamp FROM events WHERE source_ip = ? AND event_type = ? AND timestamp >= ?",
+        (ip, COUNTED_EVENT_TYPE, start.date().isoformat()),
+    ).fetchall()
+    failures = sorted(_parse(ts) for (ts,) in rows if start <= _parse(ts) <= now)
+    if len(failures) < login_failures_threshold():
+        return None
+
+    usernames = [norm["username"]] if norm.get("username") else []
+    cur = conn.execute(
+        "INSERT INTO alerts (rule, severity, source_ip, first_event_at, last_event_at, "
+        "event_count, usernames, created_at, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'new')",
+        (
+            LOGIN_RULE_ID, LOGIN_ALERT_SEVERITY, ip, failures[0].isoformat(), norm["timestamp"],
+            len(failures), json.dumps(usernames, ensure_ascii=False), datetime.now(UTC).isoformat(),
+        ),
+    )
+    log.warning("ALERTA %s: login correcto de %s tras %d fallos desde %s", LOGIN_RULE_ID,
+                norm.get("username"), len(failures), ip)
     return cur.lastrowid
 
 
