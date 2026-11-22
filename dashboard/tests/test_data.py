@@ -177,3 +177,72 @@ def test_block_table_without_data_is_empty():
     empty_blocks = pd.DataFrame(columns=data.COLUMNS["blocks"])
     assert data.block_table(empty_actions, empty_blocks).empty
     assert list(data.block_table(empty_actions, empty_blocks).columns) == data.BLOCK_COLUMNS
+
+
+def make_alerts():
+    return pd.DataFrame({
+        "id": [1, 2, 3], "rule": ["ssh_brute_force", "su_failed", "su_failed"],
+        "severity": ["high", "medium", "medium"], "source_ip": ["10.0.0.5", "local", "local"],
+        "created_at": ["2026-11-22T19:00:00+00:00"] * 3, "event_count": [5, 1, 1],
+        "usernames": ['["root", "marta"]', '["marta"]', "no es json"],
+    })
+
+
+def test_severity_counts_always_lists_the_five_severities():
+    counts = data.severity_counts(make_alerts())
+    assert list(counts) == ["info", "low", "medium", "high", "critical"]
+    assert counts == {"info": 0, "low": 0, "medium": 2, "high": 1, "critical": 0}
+    assert sum(data.severity_counts(pd.DataFrame(columns=["severity"])).values()) == 0
+
+
+def test_alerts_by_rule_groups_and_orders_by_count():
+    table = data.alerts_by_rule(make_alerts())
+    assert table.to_dict("records") == [
+        {"regla": "su_failed", "severidad": "medium", "alertas": 2},
+        {"regla": "ssh_brute_force", "severidad": "high", "alertas": 1},
+    ]
+    assert data.alerts_by_rule(pd.DataFrame()).empty
+
+
+def test_alert_table_is_readable_newest_first():
+    table = data.alert_table(make_alerts())
+    assert list(table["Alerta"]) == [3, 2, 1]
+    assert list(table["Severidad"]) == ["🟡 medium", "🟡 medium", "🟠 high"]
+    assert list(table["Origen"]) == ["🖥️ local", "🖥️ local", "10.0.0.5"]
+    assert list(table["Usuarios"]) == ["no es json", "marta", "root, marta"]
+    assert table.loc[2, "Creada (UTC)"] == "2026-11-22 19:00:00"
+    assert data.alert_table(pd.DataFrame()).empty
+
+
+def test_action_table_puts_an_icon_before_the_status():
+    actions = pd.DataFrame({"status": ["done", "simulated", "skipped", "failed", "raro"]})
+    assert list(data.action_table(actions)["status"]) == ["✅ done", "🧪 simulated", "⏭️ skipped", "❌ failed", "❔ raro"]
+    assert data.action_table(pd.DataFrame()).empty
+
+
+def test_timeline_freq_depends_on_the_covered_span():
+    def events(hours):
+        start = pd.Timestamp("2026-11-20T00:00:00+00:00")
+        return pd.DataFrame({"id": [1, 2], "timestamp": [start.isoformat(), (start + pd.Timedelta(hours=hours)).isoformat()]})
+
+    assert data.timeline_freq(events(1)) == "min"
+    assert data.timeline_freq(events(24)) == "h"
+    assert data.timeline_freq(events(24 * 10)) == "D"
+    assert data.timeline_freq(pd.DataFrame()) == "min"
+
+
+def test_events_per_minute_long_can_group_by_hour():
+    events = pd.DataFrame({
+        "id": [1, 2, 3], "event_type": ["a", "a", "b"],
+        "timestamp": ["2026-11-20T10:05:00+00:00", "2026-11-20T10:50:00+00:00", "2026-11-20T11:10:00+00:00"],
+    })
+    long = data.events_per_minute_long(events, "h")
+    assert long.groupby("tipo")["eventos"].sum().to_dict() == {"a": 2, "b": 1}
+    assert long["minute"].nunique() == 2
+
+
+def test_action_table_keeps_status_before_the_long_params_column():
+    actions = pd.DataFrame([{"id": 1, "alert_id": 2, "playbook": "p", "action_type": "notify_telegram",
+                             "params": "{...}", "status": "done", "detail": "ok", "executed_at": "x"}])
+    columns = list(data.action_table(actions).columns)
+    assert columns.index("status") < columns.index("params") and columns[-1] == "params"

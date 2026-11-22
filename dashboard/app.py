@@ -18,7 +18,33 @@ import data
 DATABASE_PATH = os.getenv("DATABASE_PATH", "./db/soar.db")
 WINDOWS = {"Última hora": 1, "Últimas 24 horas": 24, "Últimos 7 días": 168, "Todo el histórico": None}
 
-st.set_page_config(page_title="Mini-SOAR Dashboard", layout="wide")
+st.set_page_config(page_title="Mini-SOAR Dashboard", page_icon="🛡️", layout="wide")
+
+SEVERITY_COLORS = charts.SEVERITY_COLORS
+CSS = """
+<style>
+.chip { display: inline-block; margin: 0 .5rem .5rem 0; padding: .2rem .8rem; border: 2px solid;
+        border-radius: 999px; font-size: .9rem; }
+</style>
+"""
+
+
+def is_dark() -> bool:
+    """Tema oscuro de Streamlit (si la version no lo informa, se usa el claro)."""
+    try:
+        return st.context.theme.type == "dark"
+    except (AttributeError, RuntimeError):
+        return False
+
+
+def severity_chips(counts: dict[str, int]) -> None:
+    """Una pastilla por severidad: icono + nombre + numero, con el borde del color de la severidad."""
+    chips = "".join(
+        f'<span class="chip" style="border-color:{SEVERITY_COLORS[name]}">'
+        f'{data.SEVERITY_ICONS[name]} {name} <b>{counts[name]}</b></span>'
+        for name in data.SEVERITY_ORDER
+    )
+    st.markdown(CSS + chips, unsafe_allow_html=True)
 
 
 @st.cache_data(ttl=5, show_spinner=False)
@@ -62,37 +88,56 @@ def render(path: str, hours: int | None) -> None:
     incidents = data.filter_window(cached_table(path, "incidents"), "created_at", hours)
     real_blocks = data.filter_window(cached_table(path, "blocks"), "requested_at", hours)
 
-    first, second, third, fourth = st.columns(4)
-    first.metric("Eventos", len(events))
-    second.metric("Alertas", len(alerts))
-    third.metric("Incidentes", len(incidents))
-    fourth.metric("Acciones ejecutadas", len(actions))
+    columns = st.columns(4)
+    for column, (label, value) in zip(
+        columns,
+        [("Eventos", len(events)), ("Alertas", len(alerts)), ("Incidentes", len(incidents)),
+         ("Acciones ejecutadas", len(actions))],
+        strict=True,
+    ):
+        with column.container(border=True):
+            st.metric(label, value)
+    severity_chips(data.severity_counts(alerts))
     response_block(alerts, actions)
 
-    tab_timeline, tab_alerts, tab_playbooks, tab_blocks = st.tabs(
-        ["Línea temporal", "Alertas e incidentes", "Playbooks ejecutados", "IPs bloqueadas"]
+    tab_summary, tab_timeline, tab_alerts, tab_playbooks, tab_blocks = st.tabs(
+        ["Resumen", "Línea temporal", "Alertas e incidentes", "Playbooks ejecutados", "IPs bloqueadas"]
     )
+    with tab_summary:
+        left, right = st.columns([3, 4])
+        with left:
+            st.subheader("🚨 Alertas por regla")
+            by_rule = data.alerts_by_rule(alerts)
+            if by_rule.empty:
+                st.info("No hay alertas en este periodo.")
+            else:
+                st.altair_chart(charts.rules_chart(by_rule))
+        with right:
+            st.subheader("🕒 Últimas alertas")
+            show(data.alert_table(alerts).head(8), "No hay alertas en este periodo.")
     with tab_timeline:
-        per_minute = data.events_per_minute_long(events)
+        freq = data.timeline_freq(events)
+        per_minute = data.events_per_minute_long(events, freq)
         if per_minute.empty:
             st.info("No hay eventos en este periodo.")
         else:
-            st.subheader("Eventos por minuto y tipo")
-            st.altair_chart(charts.timeline_chart(per_minute))
+            unit = {"min": "minuto", "h": "hora", "D": "día"}[freq]
+            st.subheader(f"📈 Eventos por {unit} y tipo")
+            st.altair_chart(charts.timeline_chart(per_minute, is_dark(), freq))
         st.subheader("Últimos eventos")
         show(events.head(50), "No hay eventos en este periodo.")
     with tab_alerts:
-        st.subheader("Alertas")
-        show(alerts, "No hay alertas en este periodo.")
-        st.subheader("Incidentes registrados")
+        st.subheader("🚨 Alertas")
+        show(data.alert_table(alerts), "No hay alertas en este periodo.")
+        st.subheader("📁 Incidentes registrados")
         show(incidents, "No hay incidentes en este periodo.")
     with tab_playbooks:
-        st.subheader("Acciones de los playbooks")
+        st.subheader("⚡ Acciones de los playbooks")
         st.caption("Estados: done = hecha · simulated = simulada (sin agente) · "
                    "skipped = omitida · failed = fallida. En block_ip, done = bloqueo solicitado al agente.")
-        show(actions, "Ningún playbook se ha ejecutado en este periodo.")
+        show(data.action_table(actions), "Ningún playbook se ha ejecutado en este periodo.")
     with tab_blocks:
-        st.subheader("Bloqueos de IP")
+        st.subheader("🔒 Bloqueos de IP")
         table = data.block_table(actions, real_blocks)
         state = table["estado"].astype(str)
         a, b, c = st.columns(3)
@@ -107,7 +152,7 @@ def render(path: str, hours: int | None) -> None:
 
 
 def main() -> None:
-    st.title("Mini-SOAR — Panel de control")
+    st.title("🛡️ Mini-SOAR — Panel de control")
     st.caption("Estado del sistema a partir de la base de datos del backend (solo lectura). Horas en UTC.")
 
     with st.sidebar:

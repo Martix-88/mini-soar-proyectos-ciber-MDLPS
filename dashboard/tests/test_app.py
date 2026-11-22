@@ -52,7 +52,7 @@ def test_metrics_and_tabs_with_data(monkeypatch, db_file):
     assert values["Fallo → acción (media)"] == "40.0 s"
     assert "Respuesta media" not in values
     assert [t.label for t in at.tabs] == [
-        "Línea temporal", "Alertas e incidentes", "Playbooks ejecutados", "IPs bloqueadas"
+        "Resumen", "Línea temporal", "Alertas e incidentes", "Playbooks ejecutados", "IPs bloqueadas"
     ]
     assert any("simulación" in w.value for w in at.warning)  # avisa de que el bloqueo es simulado
 
@@ -88,3 +88,23 @@ def test_blocks_tab_without_blocks_table_does_not_fail(monkeypatch, db_file):
     at = run_app(monkeypatch, db_file)
     assert not at.exception
     assert metrics(at)["Bloqueadas ahora"] == "0"
+
+
+def test_severity_chips_and_summary_with_new_rules(monkeypatch, db_file):
+    import sqlite3
+    from datetime import UTC, datetime
+
+    conn = sqlite3.connect(db_file)
+    stamp = datetime.now(UTC).isoformat()
+    for rule, severity, ip in [("su_failed", "medium", "local"), ("ssh_login_after_failures", "critical", "10.99.0.2")]:
+        conn.execute(
+            "INSERT INTO alerts (rule, severity, source_ip, first_event_at, last_event_at, event_count, usernames, "
+            "created_at) VALUES (?, ?, ?, ?, ?, 1, '[\"marta\"]', ?)", (rule, severity, ip, stamp, stamp, stamp),
+        )
+    conn.commit()
+    conn.close()
+    at = run_app(monkeypatch, db_file)
+    assert not at.exception
+    chips = " ".join(m.value for m in at.markdown)
+    assert "🔴 critical <b>1</b>" in chips and "🟠 high <b>1</b>" in chips and "🟡 medium <b>1</b>" in chips
+    assert metrics(at)["Alertas"] == "3"

@@ -254,6 +254,7 @@ _(Actualiza manualmente el estado: ⬜ No iniciada / 🟡 En curso / ✅ Complet
 | 21/11/2026 | Fase 6 | Pestaña de bloqueos reales en el dashboard (tabla `blocks`). |
 | 22/11/2026 | Fase 3/4 | Segunda regla (`sudo` y `su` fallidos, por evento, DEC-018) y dos playbooks de aviso por Telegram; probado en vivo con la terminal de la alumna. |
 | 22/11/2026 | Fase 3/4 | Regla de correlación «acceso correcto tras fallos» (DEC-019), severidad crítica y aviso por Telegram; probada en vivo. Primera línea real de `Accepted` capturada. |
+| 22/11/2026 | Fase 6 | Dashboard más visual: pestaña Resumen (alertas por regla), pastillas por severidad con icono, tablas legibles, colores fijos por tipo de evento y agrupación por hora/día en periodos largos; 44 tests. |
 | 16/11/2026 | Fase 1 | Reducción de la latencia de la ingesta (DEC-015): de **_ s a _** s.                                                           |
 
 ---

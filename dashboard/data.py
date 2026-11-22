@@ -74,18 +74,31 @@ def filter_window(df: pd.DataFrame, column: str, hours: int | None, now: datetim
     return df[to_datetime(df[column]) >= limit]
 
 
-def events_per_minute(events: pd.DataFrame) -> pd.DataFrame:
-    """Eventos por minuto y por tipo (columnas = tipos), listo para un grafico de barras."""
+def events_per_minute(events: pd.DataFrame, freq: str = "min") -> pd.DataFrame:
+    """Eventos por minuto (o por `freq`) y por tipo (columnas = tipos), listo para un grafico de barras."""
     if events.empty:
         return pd.DataFrame()
-    stamp = to_datetime(events["timestamp"]).dt.floor("min")
+    stamp = to_datetime(events["timestamp"]).dt.floor(freq)
     table = events.assign(minute=stamp).dropna(subset=["minute"])
     return table.pivot_table(index="minute", columns="event_type", values="id", aggfunc="count", fill_value=0)
 
 
-def events_per_minute_long(events: pd.DataFrame) -> pd.DataFrame:
+def timeline_freq(events: pd.DataFrame) -> str:
+    """Granularidad de la linea temporal segun el periodo cubierto: minuto (hasta 3 h), hora (hasta 3 dias) o dia."""
+    if events.empty:
+        return "min"
+    stamps = to_datetime(events["timestamp"]).dropna()
+    if stamps.empty:
+        return "min"
+    span = stamps.max() - stamps.min()
+    if span <= timedelta(hours=3):
+        return "min"
+    return "h" if span <= timedelta(days=3) else "D"
+
+
+def events_per_minute_long(events: pd.DataFrame, freq: str = "min") -> pd.DataFrame:
     """Los mismos recuentos en formato largo (minute, tipo, eventos), listo para un grafico con eje en UTC."""
-    per_minute = events_per_minute(events)
+    per_minute = events_per_minute(events, freq)
     if per_minute.empty:
         return pd.DataFrame(columns=["minute", "tipo", "eventos"])
     return per_minute.reset_index().melt(id_vars="minute", var_name="tipo", value_name="eventos")
@@ -244,3 +257,61 @@ def block_table(actions: pd.DataFrame, real: pd.DataFrame, now: datetime | None 
     if table.empty:
         return table
     return table.sort_values("ejecutado", ascending=False, na_position="last").reset_index(drop=True)
+
+
+# ---------------------------------------------------------------- presentacion (iconos y tablas legibles)
+
+SEVERITY_ORDER = ["info", "low", "medium", "high", "critical"]
+SEVERITY_ICONS = {"info": "⚪", "low": "🔵", "medium": "🟡", "high": "🟠", "critical": "🔴"}
+STATUS_ICONS = {"done": "✅", "simulated": "🧪", "skipped": "⏭️", "failed": "❌"}
+
+
+def severity_counts(alerts: pd.DataFrame) -> dict[str, int]:
+    """Alertas por severidad, con las cinco severidades siempre presentes (en orden de menor a mayor)."""
+    counts = alerts["severity"].value_counts().to_dict() if not alerts.empty else {}
+    return {name: int(counts.get(name, 0)) for name in SEVERITY_ORDER}
+
+
+def alerts_by_rule(alerts: pd.DataFrame) -> pd.DataFrame:
+    """Numero de alertas por regla y severidad (columnas: regla, severidad, alertas), mas frecuentes primero."""
+    if alerts.empty:
+        return pd.DataFrame(columns=["regla", "severidad", "alertas"])
+    grouped = alerts.groupby(["rule", "severity"]).size().reset_index(name="alertas")
+    grouped.columns = ["regla", "severidad", "alertas"]
+    return grouped.sort_values(["alertas", "regla"], ascending=[False, True]).reset_index(drop=True)
+
+
+def _usernames(value: object) -> str:
+    try:
+        names = json.loads(value)
+    except (TypeError, ValueError):
+        return "" if value is None else str(value)
+    return ", ".join(str(n) for n in names) if isinstance(names, list) else str(value)
+
+
+def alert_table(alerts: pd.DataFrame) -> pd.DataFrame:
+    """Alertas listas para leer: severidad con icono, origen 'local' destacado, usuarios sin JSON."""
+    columns = ["Alerta", "Creada (UTC)", "Severidad", "Regla", "Origen", "Eventos", "Usuarios"]
+    if alerts.empty:
+        return pd.DataFrame(columns=columns)
+    base = alerts.sort_values("id", ascending=False)
+    return pd.DataFrame({
+        "Alerta": base["id"].to_numpy(),
+        "Creada (UTC)": to_datetime(base["created_at"]).dt.strftime("%Y-%m-%d %H:%M:%S").to_numpy(),
+        "Severidad": [f"{SEVERITY_ICONS.get(s, '❔')} {s}" for s in base["severity"]],
+        "Regla": base["rule"].to_numpy(),
+        "Origen": ["🖥️ local" if ip == "local" else ip for ip in base["source_ip"]],
+        "Eventos": base["event_count"].to_numpy(),
+        "Usuarios": [_usernames(u) for u in base["usernames"]],
+    })
+
+
+def action_table(actions: pd.DataFrame) -> pd.DataFrame:
+    """Acciones de los playbooks con un icono delante del estado."""
+    if actions.empty:
+        return actions
+    shown = actions.copy()
+    shown["status"] = [f"{STATUS_ICONS.get(s, '❔')} {s}" for s in shown["status"]]
+    # El texto largo de `params` va al final para que el estado y la hora se vean sin desplazarse.
+    first = [c for c in ("id", "alert_id", "playbook", "action_type", "status", "executed_at", "detail") if c in shown]
+    return shown[first + [c for c in shown.columns if c not in first]]
