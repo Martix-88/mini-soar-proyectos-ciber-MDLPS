@@ -13,4 +13,4 @@ actions:
       🌐 Origen: {{ alert.source_ip }}
       🔢 Eventos: {{ alert.event_count }}
       ⏱️ Primer fallo (UTC): {{ alert.first_event_at }}
-      🛡️ Ya me estoy ocupando. El estado del bloqueo está en el panel.
+      🛡️ Ya me estoy ocupando. Mira el panel para ver cómo va la respuesta.

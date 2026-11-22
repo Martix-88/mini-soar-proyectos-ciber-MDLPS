@@ -21,7 +21,7 @@ Las líneas siguientes son reales: se capturaron en la prueba del 21/10/2026 y s
 | `sshd[1213]: Invalid user usuario_falso from 127.0.0.1 port 53728`                          | `ssh_invalid_user`, severidad low, IP 127.0.0.1, usuario `usuario_falso`, puerto 53728          |
 | `sshd[1213]: Failed password for invalid user usuario_falso from 127.0.0.1 port 53728 ssh2` | `ssh_failed_login`, severidad low, mismos campos                                                |
 | `sshd[1216]: Failed password for marta from 127.0.0.1 port 53706 ssh2`                      | `ssh_failed_login`, severidad low, usuario `marta`, puerto 53706                                |
-| `sshd[...]: Accepted password for <usuario> from <ip> port <p> ssh2`                        | `ssh_login_success`, severidad info (solo probado con eventos sintéticos; falta una línea real) |
+| `sshd[1848]: Accepted password for marta from 10.99.0.2 port 34395 ssh2` (22/11/2026)       | `ssh_login_success`, severidad info, usuario `marta`, puerto 34395; alimenta la regla de DEC-019 |
 
 En esa prueba se generaron 5 eventos normalizados: 1 `ssh_invalid_user` y 4 `ssh_failed_login`.
 
@@ -52,6 +52,6 @@ Un mismo intento fallido deja varias líneas en el log. Para no contarlo varias 
 ## Límites conocidos
 
 - Solo se conoce el formato real de sshd en Ubuntu sobre WSL; otros sistemas pueden escribir variantes.
-- El inicio de sesión correcto (`Accepted`) no se ha visto todavía en datos reales.
+- El inicio de sesión correcto (`Accepted`) solo se ha visto con contraseña (una línea real, 22/11/2026); no se ha visto con clave pública.
 - Una IP en IPv6 o un usuario con caracteres poco habituales no se han probado con datos reales.
 - Si la línea no coincide con ningún patrón, se guarda en `raw_events` y no genera fila en `events`.

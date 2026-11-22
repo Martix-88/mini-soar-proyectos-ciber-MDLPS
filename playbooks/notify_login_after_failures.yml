@@ -1,0 +1,16 @@
+name: notify_login_after_failures
+description: Avisa por Telegram de un acceso SSH correcto tras varios fallos desde la misma IP (posible intrusion).
+trigger:
+  rule: ssh_login_after_failures
+conditions:
+  min_severity: critical
+actions:
+  - type: notify_telegram
+    message: |
+      🚨🚨 ¡Soarcito al habla! Posible intrusión
+      🕵️ Regla: {{ alert.rule }}
+      🌐 Origen: {{ alert.source_ip }}
+      👤 Cuenta con la que han entrado: {{ alert.usernames }}
+      🔢 Fallos previos: {{ alert.event_count }}
+      ⏱️ Primer fallo (UTC): {{ alert.first_event_at }}
+      😱 Alguien que fallaba la contraseña ha acabado entrando. Revisa la sesión y cambia la contraseña.

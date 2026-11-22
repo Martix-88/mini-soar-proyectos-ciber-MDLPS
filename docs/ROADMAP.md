@@ -19,7 +19,7 @@ Decisión tomada: la IA se usa **únicamente como apoyo al desarrollo**, con sup
 | Fase 0 — Preparación                                                  | 🟡 En curso    | ~70%         |
 | Fase 1 — Ingesta (Filebeat)                                           | 🟡 Casi lista  | ~90%         |
 | Fase 2 — Normalización                                                | 🟡 En curso    | ~80%         |
-| Fase 3 — Motor de detección                                           | 🟡 En curso    | ~65%         |
+| Fase 3 — Motor de detección                                           | 🟡 En curso    | ~75%         |
 | Fase 4 — Motor de orquestación (playbooks)                            | 🟡 En curso    | ~80%         |
 | Fase 5 — Capa de respuesta                                            | 🟡 Casi lista  | ~90%         |
 | Fase 6 — Dashboard                                                    | 🟡 Casi lista  | ~90%         |
@@ -98,6 +98,7 @@ _(Actualiza manualmente el estado: ⬜ No iniciada / 🟡 En curso / ✅ Complet
 - [x] Definir la primera regla de detección: fuerza bruta SSH (5 intentos fallidos en 60 s desde la misma IP) — 03/11/2026, DEC-012
 - [x] Implementar el motor de reglas (evaluación de condiciones sobre eventos) — `backend/detector.py`, 03/11/2026
 - [x] Probar la regla con intentos fallidos reales contra el `sshd` de WSL (hechos a mano) — 03/11/2026: 6 fallos en 24 s, 1 alerta
+- [x] Regla de correlación: acceso correcto tras fallos (`ssh_login_after_failures`) — 22/11/2026, DEC-019
 - [ ] Probar la regla con un ataque automatizado contra el objetivo aislado (Fase 7)
 - [x] Segunda regla (por evento): `sudo` y `su` fallidos — 22/11/2026, DEC-018. No es el escaneo de puertos ni una fuente nueva (otras fuentes: trabajo futuro, sin verificar)
 - [x] Guardar las alertas generadas en base de datos — tabla `alerts`, 03/11/2026
@@ -108,6 +109,7 @@ _(Actualiza manualmente el estado: ⬜ No iniciada / 🟡 En curso / ✅ Complet
 
 - La regla cuenta solo `ssh_failed_login`: `ssh_invalid_user` se escribe además del primer fallo de un usuario inexistente y duplicaría el intento.
 - Los valores 5/60 no están calibrados y todos los eventos de prueba vienen de `127.0.0.1`.
+- La regla `ssh_login_after_failures` (DEC-019) usa umbral 3 y ventana 300 s sin calibrar, y no bloquea.
 - Las reglas de `sudo`/`su` (DEC-018) no tienen ventana: una alerta por línea; severidad `medium` sin calibrar; una errata al teclear genera alerta.
 
 ---
@@ -122,7 +124,7 @@ _(Actualiza manualmente el estado: ⬜ No iniciada / 🟡 En curso / ✅ Complet
 - [x] Crear el playbook 1: bloqueo de IP ante fuerza bruta SSH (la acción es simulada hasta la Fase 5)
 - [x] Crear el playbook 2: notificación ante cualquier alerta de severidad alta (acción simulada hasta la Fase 5)
 - [x] Crear el playbook 3: registro del incidente en base de datos
-- [x] 4º y 5º playbook (`notify_sudo_failures`, `notify_su_failures`), solo aviso por Telegram — 22/11/2026, DEC-018
+- [x] 4º, 5º y 6º playbook (`notify_sudo_failures`, `notify_su_failures`, `notify_login_after_failures`), solo aviso por Telegram — 22/11/2026, DEC-018 y DEC-019
 - [x] Probar el flujo completo: alerta → playbook → acción ejecutada — 03/11/2026, con intentos fallidos reales de SSH
 - [x] Documentar el diseño del motor de playbooks (justificar por qué es extensible) — DEC-013
 
@@ -251,6 +253,7 @@ _(Actualiza manualmente el estado: ⬜ No iniciada / 🟡 En curso / ✅ Complet
 | 21/11/2026 | Fase 5 | Bloqueo real de IP con un agente en el host y desbloqueo automático (DEC-016); notificaciones reales por Telegram (DEC-017). Probado con direcciones locales. |
 | 21/11/2026 | Fase 6 | Pestaña de bloqueos reales en el dashboard (tabla `blocks`). |
 | 22/11/2026 | Fase 3/4 | Segunda regla (`sudo` y `su` fallidos, por evento, DEC-018) y dos playbooks de aviso por Telegram; probado en vivo con la terminal de la alumna. |
+| 22/11/2026 | Fase 3/4 | Regla de correlación «acceso correcto tras fallos» (DEC-019), severidad crítica y aviso por Telegram; probada en vivo. Primera línea real de `Accepted` capturada. |
 | 16/11/2026 | Fase 1 | Reducción de la latencia de la ingesta (DEC-015): de **_ s a _** s.                                                           |
 
 ---
