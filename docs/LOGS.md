@@ -2,7 +2,7 @@
 
 ## Fuente
 
-Mini-SOAR trabaja hoy con **una sola fuente de logs: `/var/log/auth.log` del Ubuntu de WSL**, donde el sistema registra la autenticación del servidor SSH (`sshd`). Filebeat lo lee desde su contenedor, un reenviador propio envía cada línea a `POST /ingest` y el backend la guarda sin modificar en `raw_events` y, si la reconoce, la normaliza en `events`.
+Mini-SOAR trabaja hoy con **una sola fuente de logs: `/var/log/auth.log` del Ubuntu de WSL**, donde el sistema registra la autenticación del servidor SSH (`sshd`) y, desde el 22/11/2026, los fallos de `sudo` y `su`. Filebeat lo lee desde su contenedor, un reenviador propio envía cada línea a `POST /ingest` y el backend la guarda sin modificar en `raw_events` y, si la reconoce, la normaliza en `events`.
 
 Cada línea llega dentro de un evento de Filebeat; el contenido útil está en el campo `message`, con este formato:
 
@@ -24,6 +24,18 @@ Las líneas siguientes son reales: se capturaron en la prueba del 21/10/2026 y s
 | `sshd[...]: Accepted password for <usuario> from <ip> port <p> ssh2`                        | `ssh_login_success`, severidad info (solo probado con eventos sintéticos; falta una línea real) |
 
 En esa prueba se generaron 5 eventos normalizados: 1 `ssh_invalid_user` y 4 `ssh_failed_login`.
+
+## Líneas de `sudo` y `su` (capturadas el 22/11/2026)
+
+Son eventos **locales**: no llevan IP. Cada línea reconocida genera un evento y una alerta (DEC-018).
+
+| Línea (campo `message`, abreviada) | Resultado |
+| --- | --- |
+| `sudo:    marta : 3 incorrect password attempts ; TTY=pts/4 ; USER=root ; COMMAND=- -c true` | `sudo_failed_attempts`, usuario `marta`, 3 intentos, destino `root` |
+| `sudo:    marta : 3 incorrect password attempts ; TTY=… ; PWD=<ruta> ; USER=root ; COMMAND=…` | Igual; esta variante **sí** lleva `PWD=` (primera captura) |
+| `su: FAILED SU (to root) marta on pts/4` | `su_failed`, usuario `marta`, destino `root` |
+
+Solo se conocen estas variantes. Las expresiones se anclan al inicio del mensaje para que un texto dentro de `COMMAND=` no se tome por un fallo. No se detectan los casos «no está en sudoers» ni los inicios correctos de `sudo` y `su`, por no disponer de una línea real.
 
 ## Líneas que se descartan a propósito
 

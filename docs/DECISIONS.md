@@ -241,6 +241,24 @@
 
 ---
 
+## DEC-018 — Reglas por evento para `sudo` y `su` fallidos (sin ventana de tiempo)
+
+- **Contexto:** la única regla (DEC-012) cuenta fallos de una IP en una ventana de tiempo. Se quería una segunda fuente de alertas distinta, con otro tipo de lógica, y con más playbooks. La fuente sigue siendo `/var/log/auth.log` (misma ingesta), donde también escriben `sudo` y `su`.
+- **Decisión:** dos reglas **por evento**: cada línea reconocida genera una alerta, sin ventana ni contador.
+    - `sudo_repeated_failures`: línea de `sudo` del tipo `marta : 3 incorrect password attempts ; TTY=pts/4 ; [PWD=… ;] USER=root ; COMMAND=…`. El propio `sudo` agrupa hasta 3 intentos en una línea; la cifra se guarda como número de eventos de la alerta.
+    - `su_failed`: línea `FAILED SU (to root) marta on pts/4`.
+    - Severidad de ambas: **medium** (los eventos normalizados se guardan como `low`). Se eligió `medium` para no activar el playbook de severidad alta ni el bloqueo; no está calibrada.
+    - **Sin IP:** son eventos locales. En `events` la IP queda vacía y la alerta usa el origen `local`. Los playbooks nuevos (`notify_sudo_failures`, `notify_su_failures`) solo ejecutan `notify_telegram`; **no bloquean nada**, porque no hay IP que bloquear.
+    - **Anclaje contra falsificación:** las expresiones regulares se aplican con `match` desde el inicio del mensaje. Un usuario que ejecute un comando con el texto de un fallo dentro de `COMMAND=` no genera un evento falso (hay tests con ese caso).
+    - **`PWD=` opcional:** la primera línea real capturada (22/11/2026) lo incluía; una segunda, minutos después, no. La primera versión de la expresión lo exigía y no detectó la segunda (error 22 de `AI_USAGE.md`).
+- **Alternativas consideradas:** una ventana de tiempo para `sudo` (descartada: `sudo` ya agrupa los intentos y se quería una lógica distinta de la de SSH); detectar «usuario no está en sudoers» (**no implementada**: no se dispone de una línea real de ese caso y no se escribe una expresión sin muestra); otras fuentes de logs (Nginx, honeypot, cortafuegos): **no verificadas ni implementadas**, quedan como trabajo futuro.
+- **Justificación:** demuestra que el motor admite reglas de naturaleza distinta (por evento frente a por umbral) sin tocar el orquestador, y añade dos playbooks reales. Cambios: `backend/normalizer.py`, `backend/detector.py`, `backend/tests/test_privilege_rules.py` y dos YAML en `playbooks/`.
+- **Evidencia (22/11/2026):** (1) `su` con contraseña incorrecta en la terminal de la alumna: alerta `su_failed` y aviso de Telegram en estado `done`. (2) `sudo` con tres contraseñas incorrectas (`sudo -k; sudo true`): tras la corrección de `PWD=`, aviso de Telegram recibido. (3) Tests: 20 en `test_privilege_rules.py` (líneas reales de `sudo` con y sin `PWD=`, línea real de `su`, variantes falsificadas, flujo completo por `/ingest` y validez de los playbooks del repositorio); la alumna los ejecutó en su contenedor sin errores (no se anotó la cifra total). Una prueba de mutación (volver a exigir `PWD=`) hace fallar el test de la segunda línea real.
+- **Limitaciones conocidas:** una **errata al teclear la contraseña** genera una alerta, así que es ruidosa; no hay umbral ni agrupación (tres fallos separados en el tiempo son tres alertas); las líneas de `sudo` y `su` **se pueden provocar escribiendo en el log** desde cualquier proceso con permiso (`logger`), por lo que no son prueba concluyente; solo se conocen las dos variantes de `sudo` capturadas y una de `su`, y otras versiones o distribuciones pueden escribir otras; el tipo «no está en sudoers» y los inicios de sesión correctos de `sudo` y `su` no se detectan; la alerta no incluye el equipo de destino ni el comando.
+- **Estado:** ✅ Adoptada
+
+---
+
 ## Plantilla para nuevas entradas
 
 ```markdown
