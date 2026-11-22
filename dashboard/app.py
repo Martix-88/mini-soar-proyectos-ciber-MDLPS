@@ -3,7 +3,8 @@ Mini-SOAR dashboard (Fase 6).
 
 Muestra el estado del sistema leyendo la base de datos del backend en modo solo lectura:
 resumen, linea temporal de eventos, alertas e incidentes, playbooks ejecutados y bloqueos.
-Las horas se muestran en UTC. Hasta la Fase 5 el bloqueo de IP y Telegram son simulados.
+Las horas se muestran en UTC. El bloqueo real lo aplica el agente del host (Fase 5); los bloqueos
+simulados, omitidos o fallidos tambien se listan.
 """
 
 import os
@@ -11,6 +12,7 @@ import os
 import pandas as pd
 import streamlit as st
 
+import charts
 import data
 
 DATABASE_PATH = os.getenv("DATABASE_PATH", "./db/soar.db")
@@ -31,32 +33,52 @@ def show(df: pd.DataFrame, empty_message: str) -> None:
         st.dataframe(df, hide_index=True)
 
 
+def response_block(alerts: pd.DataFrame, actions: pd.DataFrame) -> None:
+    """Tiempos de respuesta: lo que tarda el sistema, el recorrido completo y el detalle por alerta."""
+    system = data.system_seconds(alerts, actions)
+    total = data.response_seconds(alerts, actions)
+    with st.container(border=True):
+        st.subheader("Tiempo de respuesta")
+        a, b, c, d = st.columns(4)
+        a.metric("Alerta → acción (mediana)", data.format_seconds(system.median()),
+                 help="Segundos desde que se crea la alerta hasta su primera acción. Mide solo el tiempo del "
+                      "orquestador; no incluye al atacante ni a Filebeat.")
+        b.metric("Alerta → acción (máx.)", data.format_seconds(system.max()),
+                 help="El peor caso del periodo para el mismo tiempo.")
+        c.metric("Fallo → acción (mediana)", data.format_seconds(total.median()),
+                 help="Segundos desde el primer fallo de la ráfaga hasta la primera acción. Incluye lo que tarda "
+                      "el atacante y el retraso de Filebeat, y se alarga si el backend está parado.")
+        d.metric("Fallo → acción (media)", data.format_seconds(total.mean()),
+                 help="Media del mismo tiempo. Un solo valor extremo (por ejemplo, una avería) la distorsiona; "
+                      "compárala con la mediana.")
+        with st.expander("Ver por alerta"):
+            show(data.response_table(alerts, actions), "No hay alertas en este periodo.")
+
+
 def render(path: str, hours: int | None) -> None:
     events = data.filter_window(cached_table(path, "events"), "timestamp", hours)
     alerts = data.filter_window(cached_table(path, "alerts"), "created_at", hours)
     actions = data.filter_window(cached_table(path, "action_log"), "executed_at", hours)
     incidents = data.filter_window(cached_table(path, "incidents"), "created_at", hours)
+    real_blocks = data.filter_window(cached_table(path, "blocks"), "requested_at", hours)
 
-    first, second, third, fourth, fifth = st.columns(5)
+    first, second, third, fourth = st.columns(4)
     first.metric("Eventos", len(events))
     second.metric("Alertas", len(alerts))
     third.metric("Incidentes", len(incidents))
     fourth.metric("Acciones ejecutadas", len(actions))
-    seconds = data.response_seconds(alerts, actions)
-    fifth.metric("Respuesta media", f"{seconds.mean():.0f} s" if not seconds.empty else "—",
-                 help="Segundos desde el primer fallo de la ráfaga hasta la primera acción. "
-                      "Incluye el tiempo que tarda el atacante y el retraso de Filebeat.")
+    response_block(alerts, actions)
 
     tab_timeline, tab_alerts, tab_playbooks, tab_blocks = st.tabs(
         ["Línea temporal", "Alertas e incidentes", "Playbooks ejecutados", "IPs bloqueadas"]
     )
     with tab_timeline:
-        per_minute = data.events_per_minute(events)
+        per_minute = data.events_per_minute_long(events)
         if per_minute.empty:
             st.info("No hay eventos en este periodo.")
         else:
             st.subheader("Eventos por minuto y tipo")
-            st.bar_chart(per_minute)
+            st.altair_chart(charts.timeline_chart(per_minute))
         st.subheader("Últimos eventos")
         show(events.head(50), "No hay eventos en este periodo.")
     with tab_alerts:
@@ -66,14 +88,22 @@ def render(path: str, hours: int | None) -> None:
         show(incidents, "No hay incidentes en este periodo.")
     with tab_playbooks:
         st.subheader("Acciones de los playbooks")
-        st.caption("Estados: done = hecha · simulated = simulada (Fase 5 pendiente) · "
-                   "skipped = omitida · failed = fallida.")
+        st.caption("Estados: done = hecha · simulated = simulada (sin agente) · "
+                   "skipped = omitida · failed = fallida. En block_ip, done = bloqueo solicitado al agente.")
         show(actions, "Ningún playbook se ha ejecutado en este periodo.")
     with tab_blocks:
         st.subheader("Bloqueos de IP")
-        st.warning("El bloqueo real de IP llega en la Fase 5: de momento los bloqueos son una simulación "
-                   "y no impiden ninguna conexión.")
-        show(data.blocks(actions), "No hay bloqueos en este periodo.")
+        table = data.block_table(actions, real_blocks)
+        state = table["estado"].astype(str)
+        a, b, c = st.columns(3)
+        a.metric("Bloqueadas ahora", int((state == "Bloqueada").sum()))
+        b.metric("Retiradas", int((state == "Retirada").sum()))
+        c.metric("Fallidas", int(state.str.startswith("Fallido").sum()))
+        st.caption("El bloqueo real lo aplica el agente del host con iptables y se retira solo al caducar. "
+                   "Omitido = IP protegida (nunca se bloquea).")
+        if state.str.startswith("Simulado").any():
+            st.warning("Hay bloqueos en modo simulación (sin agente): no impiden ninguna conexión.")
+        show(table, "No hay bloqueos en este periodo.")
 
 
 def main() -> None:

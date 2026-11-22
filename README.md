@@ -22,10 +22,10 @@ El sistema se organiza en capas, cada una con una responsabilidad concreta:
 | 2. Normalización | Convierte cada log a un formato común        | Adaptador propio (expresiones regulares sobre `message`) |
 | 3. Detección     | Analiza los eventos y genera alertas         | Reglas propias en Python (Sigma, opcional) |
 | 4. Orquestación  | Decide qué acción tomar ante cada alerta     | Motor propio en Python + playbooks YAML |
-| 5. Respuesta     | Ejecuta la acción real                       | iptables / fail2ban, Telegram           |
+| 5. Respuesta     | Ejecuta la acción real                       | Agente en el host con `iptables`; Telegram (API HTTP) |
 | 6. Visualización | Muestra el estado del sistema y el histórico | Streamlit                               |
 
-**Flujo de datos** (implementado hasta los playbooks y el dashboard; el bloqueo real de IP y Telegram, Fase 5, están simulados):
+**Flujo de datos** (implementado de extremo a extremo; el bloqueo real lo aplica un agente que corre en el host, no en Docker):
 
 ```
 Log del sistema (SSH: /var/log/auth.log)
@@ -47,8 +47,9 @@ Log del sistema (SSH: /var/log/auth.log)
   Motor de orquestación → ejecuta el playbook correspondiente
         │
         ▼
-  Capa de respuesta (bloqueo de IP + notificación Telegram)
+  Capa de respuesta: registra el bloqueo en la tabla blocks y avisa por Telegram
         │
+        ├──► Agente del host (agent/blocker.py): aplica y retira la regla de iptables
         ▼
   Base de datos (SQLite) ← consultada por el dashboard (Streamlit)
 ```
@@ -62,7 +63,7 @@ Ingesta:        Filebeat (output.file) + reenviador propio en Python
 Backend:        Python + FastAPI
 Detección:      Reglas propias en Python (+ reglas Sigma adaptadas)
 Orquestación:   Motor propio en Python + playbooks en YAML
-Respuesta:      iptables / fail2ban + python-telegram-bot
+Respuesta:      Agente en el host con iptables + API HTTP de Telegram (urllib)
 Base de datos:  SQLite
 Dashboard:      Streamlit
 Despliegue:     Docker Compose
@@ -88,16 +89,19 @@ mini-soar/
 │   ├── main.py          #   FastAPI: /health, /ingest
 │   ├── normalizer.py    #   normalización de eventos sshd
 │   ├── detector.py      #   regla de detección (fuerza bruta SSH) y tabla alerts
-│   ├── orchestrator.py  #   motor de playbooks y acciones
+│   ├── orchestrator.py  #   motor de playbooks y acciones (incluye el envío a Telegram)
+│   ├── blocks.py        #   bloqueos de IP: tabla blocks y su ciclo de vida
 │   ├── tests/           #   tests (pytest)
 │   ├── pytest.ini, ruff.toml
 │   └── requirements.txt, requirements-dev.txt
+├── agent/               # Agente de bloqueo (corre en el host, no en Docker): blocker.py, tests/
 ├── playbooks/           # Playbooks YAML (bloqueo SSH, notificación, registro de incidente)
 ├── dashboard/           # Dashboard de Streamlit (solo lectura): app.py, data.py, tests/
 ├── db/                  # Base de datos SQLite (se genera al ejecutar; no se versiona)
 ├── testing/             # Script de integración del reenviador; escenarios de ataque (Fase 7)
 ├── docs/                # ROADMAP, DECISIONS, GLOSSARY, AI_USAGE, LOGS, evidencias
 ├── docker-compose.yml   # Orquesta todo el sistema
+├── .env.example         # Plantilla de configuración (el .env real no se versiona)
 ├── .gitignore
 └── README.md
 ```
@@ -124,15 +128,15 @@ Regla de fuerza bruta SSH (5 fallos de la misma IP en 60 s, DEC-012) que genera 
 
 ### Fase 4 — Motor de orquestación (playbooks)
 
-Playbooks declarativos en YAML (carpeta `playbooks/`) que conectan alertas con acciones de una lista cerrada (DEC-013). `block_ip` y `notify_telegram` son simuladas hasta la Fase 5; `record_incident` es real.
+Playbooks declarativos en YAML (carpeta `playbooks/`) que conectan alertas con acciones de una lista cerrada (DEC-013). `block_ip` y `notify_telegram` son simuladas por defecto y reales desde la Fase 5; `record_incident` siempre es real.
 
 ### Fase 5 — Capa de respuesta
 
-Bloqueo real de IPs (iptables/fail2ban) y notificaciones (Telegram) ante incidentes detectados.
+Bloqueo real de IPs y notificaciones por Telegram ante incidentes detectados (DEC-016 y DEC-017). El backend registra el bloqueo y un agente que corre en el host aplica la regla de `iptables` y la retira al caducar, porque un contenedor no ve el firewall de la distribución Ubuntu. Probado con direcciones locales; falta probarlo con un atacante en otra máquina.
 
 ### Fase 6 — Dashboard
 
-Panel en Streamlit de solo lectura (DEC-014) con resumen, línea temporal de eventos, alertas e incidentes, playbooks ejecutados y bloqueos (simulados hasta la Fase 5). Pendiente: pulir el diseño.
+Panel en Streamlit de solo lectura (DEC-014) con resumen, línea temporal de eventos, alertas e incidentes, playbooks ejecutados y bloqueos (reales y no aplicados, con su tiempo restante). Pendiente: pulir el diseño.
 
 ### Fase 7 — Entorno de pruebas y demo
 
@@ -148,7 +152,7 @@ Detección basada en Machine Learning (Isolation Forest / Random Forest), evalua
 
 > El seguimiento detallado de cada fase (checklist, histórico de avance, bloqueos) se lleva en [`docs/ROADMAP.md`](docs/ROADMAP.md). Las decisiones técnicas y su justificación están en [`docs/DECISIONS.md`](docs/DECISIONS.md).
 
-**Estado a 04/11/2026:** Fases 1 a 4 y 6 funcionales: de un log SSH real a una alerta, la ejecución de sus playbooks y su visualización en el dashboard. Probado con intentos fallidos de SSH hechos a mano contra el `sshd` de WSL. Pendientes: Fase 5 (bloqueo real y Telegram), Fase 7 (entorno de ataque y demo) y Fase 8 (memoria). Ver el detalle en el roadmap.
+**Estado a 22/11/2026:** Fases 1 a 6 funcionales: de un log SSH real a una alerta, la ejecución de sus playbooks, el bloqueo real de la IP con desbloqueo automático, el aviso por Telegram y su visualización en el dashboard. Probado con intentos fallidos de SSH hechos a mano contra el `sshd` de WSL, con el atacante simulado mediante direcciones locales. Pendientes: probar con un atacante en otra máquina, el ensayo de la demo (Fase 7), la medición de la latencia (DEC-015) y la memoria (Fase 8). Ver el detalle en el roadmap.
 
 ---
 
@@ -159,6 +163,7 @@ Detección basada en Machine Learning (Isolation Forest / Random Forest), evalua
 - Windows con **WSL2** y una distribución **Ubuntu**.
 - **Docker Desktop**, con la integración WSL activada para esa distribución (y abierto mientras se trabaja).
 - Git.
+- Para la respuesta real: `iptables` instalado en la Ubuntu de WSL (`sudo apt install -y iptables`) y, opcionalmente, un bot de Telegram.
 - Que exista `/var/log/auth.log` en la Ubuntu de WSL (lo escribe `rsyslog`).
 
 > **Todos los comandos se ejecutan en la terminal de WSL (Ubuntu), desde la carpeta del repositorio.** No usar la consola de Windows: desde ahí el montaje de `/var/log` no apunta al `/var/log` de Ubuntu y Filebeat no lee `auth.log`. Probado con el repositorio en `/mnt/c/...`.
@@ -169,7 +174,7 @@ Detección basada en Machine Learning (Isolation Forest / Random Forest), evalua
 git clone https://github.com/Martix-88/mini-soar-proyectos-ciber-MDLPS.git mini-soar
 cd mini-soar
 docker compose up -d --build
-docker compose ps          # los 4 servicios (backend, dashboard, filebeat, forwarder) deben aparecer como "Up"
+docker compose ps          # los 4 servicios (backend, dashboard, filebeat, forwarder) deben aparecer como "Up" (si falta filebeat, no se leen los logs)
 curl -s localhost:8000/health
 ```
 
@@ -195,15 +200,61 @@ sleep 30
 docker compose exec backend python -c "import sqlite3; c=sqlite3.connect('/app/db/soar.db'); print(c.execute('select timestamp,source_ip,event_type,username,port from events').fetchall())"
 ```
 
+### Respuesta real: bloqueo de IP y Telegram (Fase 5)
+
+Por defecto `block_ip` y `notify_telegram` son **simuladas**. Para activarlas hay que configurar `.env` y lanzar el agente. Todo en la terminal de WSL.
+
+```bash
+# 1) Configuración (no sobrescribe un .env existente)
+[ -f .env ] || cp .env.example .env
+sed -i "s/^BLOCK_MODE=.*/BLOCK_MODE=agent/" .env
+sed -i "s/^AGENT_TOKEN=.*/AGENT_TOKEN=$(openssl rand -hex 24)/" .env
+hostname -I; ip route | grep default     # tu IP y la puerta de enlace: ponlas en NEVER_BLOCK_IPS (separadas por comas)
+nano .env                                # NEVER_BLOCK_IPS, TELEGRAM_BOT_TOKEN y TELEGRAM_CHAT_ID (cada variable en su línea)
+docker compose up -d --force-recreate backend
+```
+
+- Telegram: crear el bot con `@BotFather` (`/newbot`), escribirle `hola` y obtener el id del chat con `getUpdates`. Sin `TELEGRAM_BOT_TOKEN` y `TELEGRAM_CHAT_ID` el envío sigue simulado. **No pegar nunca el token en el repositorio.**
+- `NEVER_BLOCK_IPS` evita que el sistema bloquee a su propio administrador (IP de WSL y puerta de enlace). `127.0.0.1` está siempre protegida.
+- **Compose da prioridad a las variables ya exportadas en la terminal sobre `.env`**: no cargues `.env` con `set -a` en la terminal donde lanzas `docker compose`.
+
+```bash
+# 2) En una SEGUNDA terminal de WSL: arrancar el agente (se queda en primer plano; se detiene con Ctrl+C)
+set -a; . ./.env; set +a
+sudo --preserve-env=AGENT_TOKEN,NEVER_BLOCK_IPS python3 agent/blocker.py
+
+# Ver las reglas activas y eliminarlas todas
+sudo iptables -S MINISOAR
+sudo python3 agent/blocker.py --cleanup
+```
+
+**Demostración sin salir del equipo** (el atacante es una dirección local distinta de loopback):
+
+```bash
+sudo ip addr add 10.99.0.1/32 dev lo; sudo ip addr add 10.99.0.2/32 dev lo
+# 5 intentos fallidos seguidos (escribe la contraseña mal):
+ssh -b 10.99.0.2 -o PreferredAuthentications=password usuario_falso@10.99.0.1
+# con el bloqueo activo, la conexión se queda sin respuesta:
+sudo iptables -S MINISOAR
+timeout 8 ssh -b 10.99.0.2 -o ConnectTimeout=5 usuario_falso@10.99.0.1; echo "código: $?"
+# limpiar al terminar
+sudo ip addr del 10.99.0.1/32 dev lo; sudo ip addr del 10.99.0.2/32 dev lo
+```
+
+Se reciben tres avisos en Telegram: la alerta, el bloqueo aplicado y el bloqueo retirado. La duración del bloqueo está en `playbooks/block_ssh_bruteforce.yml` (`duration_minutes`; en la demo, 2 minutos).
+
+**Limitaciones:** el agente se lanza a mano con `sudo`; solo IPv4; solo actúa sobre el tráfico que entra al propio Ubuntu; no hay desbloqueo manual; no se ha comprobado qué IP de origen ve `sshd` con un atacante externo en el modo de red de WSL. Detalle en `docs/DECISIONS.md` (DEC-016 y DEC-017).
+
 ### Pruebas y calidad del código
 
 ```bash
 docker compose exec backend sh -c "pip install -q -r requirements-dev.txt && python -m pytest -q"
 docker compose exec dashboard sh -c "pip install -q -r requirements-dev.txt && python -m pytest -q"
+docker run --rm -v "$PWD":/w -w /w python:3.12-slim sh -c "pip install -q pytest && python -m pytest -q agent"   # agente de bloqueo
 docker compose exec backend sh -c "ruff check . ; bandit -q -r main.py normalizer.py ; pip-audit -r requirements.txt"
 ```
 
-Última ejecución confirmada: 99 tests del backend (03/11/2026) y 16 del dashboard (04/11/2026).
+Última ejecución con cifra confirmada en el entorno de la alumna: 122 tests del backend y 15 del agente (21/11/2026) y 24 del dashboard (16/11/2026). Tras los últimos cambios, los tests pasan con 128 (backend) y 32 (dashboard) en el entorno de la IA; **actualizar estas cifras con la ejecución en `main`**.
 
 `testing/forwarder_integration_check.py` prueba el reenviador contra el backend real; necesita Python con `fastapi` y `uvicorn` en la máquina (no en el contenedor).
 
@@ -221,4 +272,4 @@ docker compose down        # NO usar -v salvo que se quiera empezar de cero (bor
 
 ### Credenciales
 
-El repositorio no contiene credenciales ni claves. Cuando se añada Telegram (Fase 5), su token irá en un fichero `.env`, que está en `.gitignore`.
+El repositorio no contiene credenciales ni claves. El token de Telegram, el secreto del agente (`AGENT_TOKEN`) y la lista de IP protegidas van en un fichero `.env`, que está en `.gitignore`; `.env.example` es la plantilla sin valores.
