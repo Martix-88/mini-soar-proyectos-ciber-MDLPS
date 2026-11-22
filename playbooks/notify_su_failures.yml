@@ -1,0 +1,14 @@
+name: notify_su_failures
+description: Avisa por Telegram de un intento fallido de cambiar de usuario con su.
+trigger:
+  rule: su_failed
+conditions:
+  min_severity: medium
+actions:
+  - type: notify_telegram
+    message: |
+      🔐 ¡Soarcito al habla! Intento fallido de su
+      🕵️ Regla: {{ alert.rule }}
+      👤 Usuario: {{ alert.usernames }}
+      ⏱️ Hora (UTC): {{ alert.first_event_at }}
+      🤔 Alguien ha intentado hacerse con otra cuenta.

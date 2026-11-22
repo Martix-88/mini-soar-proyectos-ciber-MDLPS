@@ -1,5 +1,5 @@
 """
-Motor de deteccion (Fase 3): primera regla, fuerza bruta SSH.
+Motor de deteccion (Fase 3): fuerza bruta SSH y reglas de privilegios por evento.
 
 Regla `ssh_brute_force`: se genera una alerta cuando una misma IP acumula
 THRESHOLD intentos fallidos (ssh_failed_login) dentro de una ventana de
@@ -19,6 +19,11 @@ Decisiones de diseno:
     siga fallando dentro de la ventana; si para y vuelve mas tarde, nueva alerta.
   - Solo se cuentan eventos ya guardados en `events`, de modo que un reenvio
     duplicado (que no se guarda) no cuenta dos veces.
+
+Reglas por evento (DEC-018): `sudo_repeated_failures` (sudo avisa de N contrasenas
+incorrectas) y `su_failed` (un `su` fallido). No hay ventana ni umbral propios: una linea
+del log basta para crear la alerta, y cada evento guardado crea la suya. Son eventos
+locales, sin IP: la alerta usa source_ip = "local" y el usuario va en `usernames`.
 """
 
 import json
@@ -33,6 +38,13 @@ log = logging.getLogger("mini-soar")
 RULE_ID = "ssh_brute_force"
 ALERT_SEVERITY = "high"
 COUNTED_EVENT_TYPE = "ssh_failed_login"
+
+# Reglas por evento: tipo de evento normalizado -> (regla, severidad de la alerta).
+EVENT_RULES = {
+    "sudo_failed_attempts": ("sudo_repeated_failures", "medium"),
+    "su_failed": ("su_failed", "medium"),
+}
+LOCAL_SOURCE = "local"
 
 
 def _int_env(name: str, default: int) -> int:
@@ -83,6 +95,8 @@ def evaluate(conn: sqlite3.Connection, norm: dict[str, Any]) -> int | None:
     Devuelve el id de la alerta si se crea una NUEVA; devuelve None si no hay alerta
     o si solo se ha actualizado una existente. No hace commit: lo hace quien llama.
     """
+    if norm["event_type"] in EVENT_RULES:
+        return _alert_on_event(conn, norm)
     if norm["event_type"] != COUNTED_EVENT_TYPE:
         return None
 
@@ -124,4 +138,20 @@ def evaluate(conn: sqlite3.Connection, norm: dict[str, Any]) -> int | None:
         ),
     )
     log.warning("ALERTA %s: %d fallos desde %s en %d s", RULE_ID, len(in_window), ip, window_seconds())
+    return cur.lastrowid
+
+
+def _alert_on_event(conn: sqlite3.Connection, norm: dict[str, Any]) -> int:
+    """Regla por evento: crea una alerta por cada evento local de privilegios guardado."""
+    rule, severity = EVENT_RULES[norm["event_type"]]
+    usernames = [norm["username"]] if norm.get("username") else []
+    cur = conn.execute(
+        "INSERT INTO alerts (rule, severity, source_ip, first_event_at, last_event_at, "
+        "event_count, usernames, created_at, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'new')",
+        (
+            rule, severity, LOCAL_SOURCE, norm["timestamp"], norm["timestamp"],
+            int(norm.get("attempts", 1)), json.dumps(usernames, ensure_ascii=False), datetime.now(UTC).isoformat(),
+        ),
+    )
+    log.warning("ALERTA %s: usuario %s (%s)", rule, norm.get("username"), norm["event_type"])
     return cur.lastrowid
