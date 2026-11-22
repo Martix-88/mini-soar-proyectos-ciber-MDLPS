@@ -1,0 +1,15 @@
+name: notify_sudo_failures
+description: Avisa por Telegram cuando alguien agota los intentos de contraseña de sudo.
+trigger:
+  rule: sudo_repeated_failures
+conditions:
+  min_severity: medium
+actions:
+  - type: notify_telegram
+    message: |
+      🔐 ¡Soarcito al habla! Fallo al usar sudo
+      🕵️ Regla: {{ alert.rule }}
+      👤 Usuario: {{ alert.usernames }}
+      🔢 Contraseñas incorrectas: {{ alert.event_count }}
+      ⏱️ Hora (UTC): {{ alert.first_event_at }}
+      🤔 Mira si fuiste tú o si alguien está probando suerte.
