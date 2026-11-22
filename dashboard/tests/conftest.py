@@ -17,6 +17,9 @@ CREATE TABLE action_log (id INTEGER PRIMARY KEY AUTOINCREMENT, alert_id INTEGER 
     executed_at TEXT NOT NULL);
 CREATE TABLE incidents (id INTEGER PRIMARY KEY AUTOINCREMENT, alert_id INTEGER NOT NULL, playbook TEXT NOT NULL,
     summary TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE blocks (id INTEGER PRIMARY KEY AUTOINCREMENT, alert_id INTEGER, ip TEXT NOT NULL,
+    duration_minutes INTEGER NOT NULL, status TEXT NOT NULL, requested_at TEXT NOT NULL, applied_at TEXT,
+    expires_at TEXT, released_at TEXT, detail TEXT);
 """
 
 
@@ -67,3 +70,25 @@ def db_file(tmp_path, now):
     conn.commit()
     conn.close()
     return path
+
+
+@pytest.fixture
+def db_with_blocks(db_file, now):
+    """db_file mas cuatro bloqueos reales: uno activo, uno retirado, uno pendiente y uno fallido."""
+
+    def minutes(n):
+        return iso(now + timedelta(minutes=n))
+
+    rows = [
+        ("203.0.113.20", 60, "active", minutes(-5), minutes(-5), minutes(55), None, None),
+        ("203.0.113.21", 2, "expired", minutes(-30), minutes(-30), minutes(-28), minutes(-28), None),
+        ("203.0.113.22", 60, "pending", minutes(0), None, None, None, None),
+        ("203.0.113.23", 60, "failed", minutes(-60), None, None, minutes(-60), "iptables: sin permiso"),
+    ]
+    conn = sqlite3.connect(db_file)
+    conn.executemany(
+        "INSERT INTO blocks (alert_id, ip, duration_minutes, status, requested_at, applied_at, expires_at, "
+        "released_at, detail) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
+    conn.commit()
+    conn.close()
+    return db_file

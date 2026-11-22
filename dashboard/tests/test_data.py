@@ -129,3 +129,51 @@ def test_blocks_survive_corrupt_params(db_file, now):
 
 def test_blocks_without_actions_is_empty():
     assert data.blocks(pd.DataFrame(columns=data.COLUMNS["action_log"])).empty
+
+
+# ---------------------------------------------------------------- bloqueos reales (Fase 5)
+
+def test_real_blocks_states_and_remaining_time(db_with_blocks, now):
+    table = data.real_blocks(data.load_table(str(db_with_blocks), "blocks"), now).set_index("ip")
+    assert table.loc["203.0.113.20", "estado"] == "Bloqueada" and 54 < table.loc["203.0.113.20", "restante_min"] < 56
+    assert table.loc["203.0.113.21", "estado"] == "Retirada" and pd.isna(table.loc["203.0.113.21", "restante_min"])
+    assert table.loc["203.0.113.22", "estado"] == "Pendiente (esperando al agente)"
+    assert table.loc["203.0.113.23", "estado"] == "Fallido (revisar el agente)"
+
+
+def test_active_block_past_its_expiry_is_not_shown_as_blocked(db_with_blocks, now):
+    later = now + timedelta(hours=2)
+    table = data.real_blocks(data.load_table(str(db_with_blocks), "blocks"), later).set_index("ip")
+    assert table.loc["203.0.113.20", "estado"] == "Caducada (pendiente de retirar)"
+    assert table.loc["203.0.113.20", "restante_min"] == 0
+
+
+def test_block_table_merges_real_blocks_and_unapplied_actions(db_with_blocks, now):
+    actions = data.load_table(str(db_with_blocks), "action_log")  # la accion block_ip es 'simulated'
+    real = data.load_table(str(db_with_blocks), "blocks")
+    table = data.block_table(actions, real, now)
+    assert len(table) == 5 and list(table.columns) == data.BLOCK_COLUMNS
+    assert sorted(table["estado"]) == sorted([
+        "Bloqueada", "Retirada", "Pendiente (esperando al agente)", "Fallido (revisar el agente)",
+        "Simulado (vigente)",
+    ])
+
+
+def test_done_actions_are_not_listed_twice(db_with_blocks, now):
+    actions = data.load_table(str(db_with_blocks), "action_log")
+    actions.loc[actions["action_type"] == "block_ip", "status"] = "done"
+    real = data.load_table(str(db_with_blocks), "blocks")
+    assert len(data.block_table(actions, real, now)) == 4  # solo los de la tabla blocks
+
+
+def test_block_table_is_sorted_newest_first(db_with_blocks, now):
+    real = data.load_table(str(db_with_blocks), "blocks")
+    table = data.block_table(data.load_table(str(db_with_blocks), "action_log").iloc[0:0], real, now)
+    assert list(table["ip"]) == ["203.0.113.22", "203.0.113.20", "203.0.113.21", "203.0.113.23"]
+
+
+def test_block_table_without_data_is_empty():
+    empty_actions = pd.DataFrame(columns=data.COLUMNS["action_log"])
+    empty_blocks = pd.DataFrame(columns=data.COLUMNS["blocks"])
+    assert data.block_table(empty_actions, empty_blocks).empty
+    assert list(data.block_table(empty_actions, empty_blocks).columns) == data.BLOCK_COLUMNS

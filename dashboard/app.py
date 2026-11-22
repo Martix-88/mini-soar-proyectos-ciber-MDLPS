@@ -3,7 +3,8 @@ Mini-SOAR dashboard (Fase 6).
 
 Muestra el estado del sistema leyendo la base de datos del backend en modo solo lectura:
 resumen, linea temporal de eventos, alertas e incidentes, playbooks ejecutados y bloqueos.
-Las horas se muestran en UTC. Hasta la Fase 5 el bloqueo de IP y Telegram son simulados.
+Las horas se muestran en UTC. El bloqueo real lo aplica el agente del host (Fase 5); los bloqueos
+simulados, omitidos o fallidos tambien se listan.
 """
 
 import os
@@ -59,6 +60,7 @@ def render(path: str, hours: int | None) -> None:
     alerts = data.filter_window(cached_table(path, "alerts"), "created_at", hours)
     actions = data.filter_window(cached_table(path, "action_log"), "executed_at", hours)
     incidents = data.filter_window(cached_table(path, "incidents"), "created_at", hours)
+    real_blocks = data.filter_window(cached_table(path, "blocks"), "requested_at", hours)
 
     first, second, third, fourth = st.columns(4)
     first.metric("Eventos", len(events))
@@ -86,14 +88,22 @@ def render(path: str, hours: int | None) -> None:
         show(incidents, "No hay incidentes en este periodo.")
     with tab_playbooks:
         st.subheader("Acciones de los playbooks")
-        st.caption("Estados: done = hecha · simulated = simulada (Fase 5 pendiente) · "
-                   "skipped = omitida · failed = fallida.")
+        st.caption("Estados: done = hecha · simulated = simulada (sin agente) · "
+                   "skipped = omitida · failed = fallida. En block_ip, done = bloqueo solicitado al agente.")
         show(actions, "Ningún playbook se ha ejecutado en este periodo.")
     with tab_blocks:
         st.subheader("Bloqueos de IP")
-        st.warning("El bloqueo real de IP llega en la Fase 5: de momento los bloqueos son una simulación "
-                   "y no impiden ninguna conexión.")
-        show(data.blocks(actions), "No hay bloqueos en este periodo.")
+        table = data.block_table(actions, real_blocks)
+        state = table["estado"].astype(str)
+        a, b, c = st.columns(3)
+        a.metric("Bloqueadas ahora", int((state == "Bloqueada").sum()))
+        b.metric("Retiradas", int((state == "Retirada").sum()))
+        c.metric("Fallidas", int(state.str.startswith("Fallido").sum()))
+        st.caption("El bloqueo real lo aplica el agente del host con iptables y se retira solo al caducar. "
+                   "Omitido = IP protegida (nunca se bloquea).")
+        if state.str.startswith("Simulado").any():
+            st.warning("Hay bloqueos en modo simulación (sin agente): no impiden ninguna conexión.")
+        show(table, "No hay bloqueos en este periodo.")
 
 
 def main() -> None:

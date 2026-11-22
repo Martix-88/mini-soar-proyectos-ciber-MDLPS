@@ -22,6 +22,8 @@ COLUMNS = {
                "event_count", "usernames", "created_at", "status"],
     "action_log": ["id", "alert_id", "playbook", "action_type", "params", "status", "detail", "executed_at"],
     "incidents": ["id", "alert_id", "playbook", "summary", "created_at"],
+    "blocks": ["id", "alert_id", "ip", "duration_minutes", "status", "requested_at", "applied_at",
+               "expires_at", "released_at", "detail"],
 }
 MAX_ROWS = 20000
 # Consultas fijas (sin texto dinamico): las filas mas recientes de cada tabla.
@@ -33,6 +35,8 @@ QUERIES = {
     "action_log": "SELECT id, alert_id, playbook, action_type, params, status, detail, executed_at "
                   "FROM action_log ORDER BY id DESC LIMIT 20000",
     "incidents": "SELECT id, alert_id, playbook, summary, created_at FROM incidents ORDER BY id DESC LIMIT 20000",
+    "blocks": "SELECT id, alert_id, ip, duration_minutes, status, requested_at, applied_at, expires_at, "
+              "released_at, detail FROM blocks ORDER BY id DESC LIMIT 20000",
 }
 
 
@@ -187,3 +191,56 @@ def blocks(actions: pd.DataFrame, now: datetime | None = None) -> pd.DataFrame:
             "alerta": row["alert_id"],
         })
     return pd.DataFrame(out, columns=columns)
+
+
+BLOCK_COLUMNS = ["ip", "estado", "ejecutado", "duracion_min", "caduca", "restante_min", "alerta"]
+
+
+def real_blocks(table: pd.DataFrame, now: datetime | None = None) -> pd.DataFrame:
+    """
+    Bloqueos reales (tabla `blocks` del backend; los aplica el agente del host con iptables).
+    Estados: pending (el agente aun no lo ha aplicado), active, expired (retirado) y failed.
+    """
+    if table.empty:
+        return pd.DataFrame(columns=BLOCK_COLUMNS)
+    now = now or datetime.now(UTC)
+    out = []
+    for _, row in table.iterrows():
+        moments = {
+            name: to_datetime(pd.Series([row[name]])).iloc[0] for name in ("requested_at", "applied_at", "expires_at")
+        }
+        expires = moments["expires_at"]
+        remaining = (expires - now).total_seconds() / 60 if pd.notna(expires) else float("nan")
+        status = row["status"]
+        if status == "pending":
+            state = "Pendiente (esperando al agente)"
+        elif status == "active":
+            state = "Bloqueada" if remaining > 0 else "Caducada (pendiente de retirar)"
+        elif status == "expired":
+            state = "Retirada"
+        elif status == "failed":
+            state = "Fallido (revisar el agente)"
+        else:
+            state = str(status)
+        started = moments["applied_at"] if pd.notna(moments["applied_at"]) else moments["requested_at"]
+        out.append({
+            "ip": row["ip"], "estado": state, "ejecutado": started, "duracion_min": row["duration_minutes"],
+            "caduca": expires,
+            "restante_min": round(max(remaining, 0), 1) if status == "active" and pd.notna(remaining) else None,
+            "alerta": row["alert_id"],
+        })
+    return pd.DataFrame(out, columns=BLOCK_COLUMNS)
+
+
+def block_table(actions: pd.DataFrame, real: pd.DataFrame, now: datetime | None = None) -> pd.DataFrame:
+    """
+    Todos los bloqueos en una sola tabla: los reales (tabla `blocks`) y las acciones block_ip que
+    no llegaron a bloquear (simuladas, omitidas por IP protegida o fallidas). Las acciones 'done' se
+    descartan porque solo significan "peticion registrada": su estado real esta en la tabla `blocks`.
+    """
+    pending_actions = actions[actions["status"] != "done"] if not actions.empty else actions
+    rows = real_blocks(real, now).to_dict("records") + blocks(pending_actions, now).to_dict("records")
+    table = pd.DataFrame(rows, columns=BLOCK_COLUMNS)
+    if table.empty:
+        return table
+    return table.sort_values("ejecutado", ascending=False, na_position="last").reset_index(drop=True)
