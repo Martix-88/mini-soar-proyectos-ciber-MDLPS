@@ -111,7 +111,8 @@ def _send_telegram(token: str, chat_id: str, text: str) -> None:
     url = f"https://api.telegram.org/bot{token}/sendMessage"
     data = urllib.parse.urlencode({"chat_id": chat_id, "text": text}).encode()
     try:
-        with urllib.request.urlopen(url, data=data, timeout=TELEGRAM_TIMEOUT) as resp:
+        # B310 (esquemas de urlopen): falso positivo; la URL empieza siempre por el literal https://api.telegram.org/
+        with urllib.request.urlopen(url, data=data, timeout=TELEGRAM_TIMEOUT) as resp:  # nosec B310
             if resp.status != 200:
                 raise RuntimeError(f"Telegram respondio HTTP {resp.status}")
     except urllib.error.HTTPError as exc:
